@@ -1,0 +1,38 @@
+# Credentials and local environments
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Private discussion logs and local, downloaded papers
+/research/discussions/*
+!/research/discussions/_templates/
+/research/discussions/_templates/*
+!/research/discussions/_templates/discussion.md
+!/research/discussions/_templates/report.md
+/literature/papers/*
+!/literature/papers/.gitkeep
+/simulations/results/raw/
+
+# LaTeX build products
+/paper/build/
+/paper/main.pdf
+*.aux
+*.bbl
+*.bcf
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.lof
+*.lot
+*.out
+*.run.xml
+*.synctex.gz
+*.toc
