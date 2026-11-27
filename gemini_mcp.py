@@ -12,6 +12,7 @@ import re
 import stat
 import tempfile
 import time
+import tomllib
 from typing import Annotated, Any, Literal
 from uuid import uuid4
 
@@ -24,7 +25,8 @@ from mcp.server.fastmcp import FastMCP
 from pydantic import Field
 
 
-DEFAULT_MODEL = "gemini-4-hydrogen"
+DEFAULT_TIER = "research"
+MODEL_TIERS = ("economy", "fast", "research", "deep")
 DEFAULT_OUTPUT_TOKENS = 8192
 MAX_ATTEMPTS = 8
 TIMEOUT_MS = 90_000
@@ -33,6 +35,7 @@ MAX_TEXT = 512 * 1024
 MAX_PDF = 4 * 1024 * 1024
 MAX_FILES = 8
 PROMPT_FILE = Path(__file__).with_name("gemini_physicist.md")
+ROUTES_FILE = Path(__file__).with_name("model_routes.toml")
 SESSION_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,79}")
 MODEL_NAME = re.compile(r"gemini-[a-z0-9][a-z0-9.-]{0,119}")
 THINKING_LEVELS = ("minimal", "low", "medium", "high", "xhigh")
@@ -78,6 +81,62 @@ def clean(value):
 def reject_credentials(value):
     if clean(value) != value:
         raise ValueError("Credential-like content is prohibited in Gemini inputs.")
+
+
+def load_model_routes():
+    try:
+        with ROUTES_FILE.open("rb") as config:
+            routes = tomllib.load(config)
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError):
+        raise ValueError("Could not read model_routes.toml. Check that it exists and is valid TOML.") from None
+    tiers = routes.get("tiers")
+    capabilities = routes.get("thinking_levels")
+    if not isinstance(tiers, dict) or set(tiers) != set(MODEL_TIERS) or not isinstance(capabilities, dict):
+        raise ValueError("model_routes.toml must provide the four tiers and a thinking_levels table.")
+    for model_id, levels in capabilities.items():
+        reject_credentials(model_id)
+        if not MODEL_NAME.fullmatch(model_id) or not isinstance(levels, list) or not levels or any(
+            not isinstance(level, str) or level not in THINKING_LEVELS for level in levels
+        ):
+            raise ValueError("thinking_levels must map exact Gemini model IDs to supported thinking levels.")
+    for alias, route in tiers.items():
+        if not isinstance(route, dict) or set(route) != {"model", "thinking"}:
+            raise ValueError(f"Tier {alias} must set model and thinking.")
+        model_id, default = route["model"], route["thinking"]
+        if not isinstance(model_id, str) or default not in capabilities.get(model_id, ()):
+            raise ValueError(f"Tier {alias} must use a model and default thinking level declared in thinking_levels.")
+    return tiers, capabilities
+
+
+def select_model(record, model, thinking):
+    tiers, capabilities = load_model_routes()
+    pinned_model = record["model"]
+    selector = model if model is not None else pinned_model or os.getenv("GEMINI_MODEL") or DEFAULT_TIER
+    reject_credentials(selector)
+    alias = selector if selector in tiers else None
+    model_id = tiers[alias]["model"] if alias else selector
+    if not MODEL_NAME.fullmatch(model_id):
+        raise ValueError("model must be economy, fast, research, deep, or an exact Gemini API model ID.")
+    if pinned_model and model_id != pinned_model:
+        raise ValueError("Choose a new or fresh session to change the model.")
+
+    if alias is None and model is None and pinned_model:
+        original_alias = record.get("model_tier")
+        if tiers.get(original_alias, {}).get("model") == model_id:
+            alias = original_alias
+    if alias:
+        default_thinking = tiers[alias]["thinking"]
+    else:
+        defaults = {route["thinking"] for route in tiers.values() if route["model"] == model_id}
+        default_thinking = defaults.pop() if len(defaults) == 1 else None
+    level = thinking if thinking is not None else os.getenv("GEMINI_THINKING") or default_thinking
+    if level is not None:
+        if model_id not in capabilities:
+            raise ValueError("Thinking levels for this model are unknown. Omit the override or configure thinking_levels.")
+        if level not in capabilities[model_id]:
+            levels = ", ".join(capabilities[model_id])
+            raise ValueError(f"Unsupported thinking level for {model_id}. Supported levels: {levels}.")
+    return model_id, alias, level
 
 
 def checked_path(path, *, missing_leaf=False):
@@ -274,6 +333,26 @@ def save_session(directory, record):
             blocks += ["### Gemini", turn["answer"]]
         if turn["error"]:
             blocks += ["### Status", turn["error"]]
+        parameters = turn["parameters"]
+        model = parameters["model"]
+        thinking = parameters["thinking"] or "provider default"
+        usage_fields = {
+            "total_input_tokens": "input",
+            "total_output_tokens": "output",
+            "total_thought_tokens": "thinking",
+            "total_cached_tokens": "cached",
+        }
+        usage = [f"{label} {turn['usage'][key]}" for key, label in usage_fields.items() if key in turn["usage"]]
+        call_details = [f"Model requested: `{model}`", f"Thinking: `{thinking}`"]
+        if turn.get("response_model"):
+            call_details.append(f"Model reported: `{turn['response_model']}`")
+        if usage:
+            call_details.append("Tokens: " + ", ".join(usage))
+        if turn.get("tool_calls"):
+            call_details.append("Reported tool calls: " + ", ".join(
+                f"{name} ({count})" for name, count in turn["tool_calls"].items()
+            ))
+        blocks.append("\n".join(f"- {item}" for item in call_details))
         if turn["attachments"]:
             blocks += ["### Attachment versions"] + [
                 f"- `{item['path']}` · SHA-256 `{item['sha256']}`"
@@ -307,11 +386,16 @@ def as_dict(obj):
 def response_data(response):
     sources, queries, output_text = [], [], []
     seen = set()
+    tool_calls = {}
     for obj in getattr(response, "steps", None) or []:
         step = as_dict(obj)
-        if step.get("type") == "google_search_call":
+        step_type = step.get("type") or ""
+        if step_type.endswith("_call"):
+            name = step_type.removesuffix("_call")
+            tool_calls[name] = tool_calls.get(name, 0) + 1
+        if step_type == "google_search_call":
             queries.extend((step.get("arguments") or {}).get("queries") or [])
-        if step.get("type") != "model_output":
+        if step_type != "model_output":
             continue
         for content in step.get("content") or []:
             if content.get("type") == "text" and isinstance(content.get("text"), str):
@@ -324,7 +408,7 @@ def response_data(response):
     answer = "\n\n".join(output_text) if output_text else getattr(response, "output_text", None)
     return {
         "answer": clean(answer or ""), "usage": clean(as_dict(getattr(response, "usage", None))),
-        "sources": clean(sources), "search_queries": clean(queries),
+        "sources": clean(sources), "search_queries": clean(queries), "tool_calls": clean(tool_calls),
     }
 
 
@@ -389,6 +473,8 @@ def run_turn(directory, record, turn, request):
     else:
         if remote_status == "completed" and interaction_id and clean(interaction_id) == interaction_id and turn["answer"]:
             turn["status"] = "completed"
+            if not record["interaction_id"]:
+                record["model_tier"] = turn["parameters"]["model_alias"]
             record["interaction_id"] = interaction_id
             record["model"] = turn["parameters"]["model"]
         else:
@@ -405,7 +491,7 @@ def gemini_collaborate(
     file_paths: list[str] | None = None,
     search: Literal["auto", "on", "off"] = "auto",
     mode: Literal["discussion", "explore", "critique", "knowledge", "write"] = "discussion",
-    model: str | None = None,
+    model: Annotated[str, Field(description="economy, fast, research, deep, or an exact Gemini API model ID.")] | None = None,
     thinking: Literal["minimal", "low", "medium", "high", "xhigh"] | None = None,
     max_output_tokens: Annotated[int, Field(ge=32, le=65536)] | None = None,
 ) -> dict[str, Any]:
@@ -414,6 +500,8 @@ def gemini_collaborate(
     Reuse a returned session_id for the same line of research. Use fresh for an
     independent review. Attach only user-authorized files explicitly. Set search
     to on only if the current material and inherited context may be searched publicly.
+    Select a model for the research task and error cost. Existing discussions
+    retain their model. Thinking can change per turn within that model's levels.
     """
     if not message.strip() or len(message.encode("utf-8")) > MAX_MESSAGE:
         raise ValueError("message must be nonempty and at most 128 KiB in UTF-8.")
@@ -428,14 +516,6 @@ def gemini_collaborate(
     if not os.getenv("GEMINI_API_KEY"):
         raise ValueError("GEMINI_API_KEY is missing from the MCP server environment.")
 
-    requested_model = model or os.getenv("GEMINI_MODEL") or None
-    selected_thinking = thinking or os.getenv("GEMINI_THINKING") or None
-    if selected_thinking and selected_thinking not in THINKING_LEVELS:
-        raise ValueError("Unsupported thinking level.")
-    if requested_model and not MODEL_NAME.fullmatch(requested_model):
-        raise ValueError("model must be an exact Gemini Developer API model ID, without a models/ prefix.")
-    if requested_model:
-        reject_credentials(requested_model)
     files, attachments = read_attachments(root, file_paths or [])
     system_prompt = PROMPT_FILE.read_text(encoding="utf-8") + f"\nResearch mode for this turn: {mode}."
     reject_credentials(system_prompt)
@@ -468,9 +548,7 @@ def gemini_collaborate(
             raise ValueError("continue requires a completed interaction in this project and session.")
         if record["turns"] and record["turns"][-1]["status"] in {"pending", "context_unavailable"}:
             raise ValueError("This chain is interrupted. Inspect its local record and rebuild in a new session.")
-        if previous and requested_model and requested_model != record["model"]:
-            raise ValueError("Choose a new or fresh session to change the model.")
-        selected_model = record["model"] or requested_model or DEFAULT_MODEL
+        selected_model, model_alias, selected_thinking = select_model(record, model, thinking)
         output_limit = max_output_tokens or DEFAULT_OUTPUT_TOKENS
         generation_config = {"max_output_tokens": output_limit}
         if selected_thinking:
@@ -489,8 +567,8 @@ def gemini_collaborate(
             "timestamp": datetime.now(timezone.utc).isoformat(), "status": "pending",
             "message": message, "answer": "", "error": None, "attempts": 0,
             "interaction_id": None, "previous_interaction_id": previous, "attachments": attachments,
-            "usage": {}, "sources": [], "search_queries": [],
-            "parameters": {"model": selected_model, "thinking": selected_thinking,
+            "usage": {}, "sources": [], "search_queries": [], "tool_calls": {}, "response_model": None,
+            "parameters": {"model": selected_model, "model_alias": model_alias, "thinking": selected_thinking,
                            "max_output_tokens": output_limit, "search": search,
                            "search_enabled": search == "on", "mode": mode,
                            "context_policy": context_policy, "prompt_sha256": prompt_hash, "api_version": "v1"},

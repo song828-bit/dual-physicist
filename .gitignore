@@ -4,4 +4,5 @@ __pycache__/
 .pytest_cache/
 .env
 .env.*
-research/discussions/
+**/research/discussions/
+/MODEL_TEST_REPORT.md

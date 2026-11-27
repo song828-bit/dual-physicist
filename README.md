@@ -25,8 +25,8 @@ python -m venv .venv
 
 ```toml
 [mcp_servers.gemini_collaboration]
-command = 'C:\Users\dd\.codex\tools\dual-physicist\.venv\Scripts\python.exe'
-args = ['C:\Users\dd\.codex\tools\dual-physicist\gemini_mcp.py']
+command = 'C:\path\to\dual-physicist\.venv\Scripts\python.exe'
+args = ['C:\path\to\dual-physicist\gemini_mcp.py']
 env_vars = ["GEMINI_API_KEY", "GEMINI_MODEL", "GEMINI_THINKING"]
 startup_timeout_sec = 20
 tool_timeout_sec = 240
@@ -38,7 +38,6 @@ tool_timeout_sec = 240
 
 1. 在 VS Code 打开科研项目根目录。将 [项目 AGENTS.md 模板](templates/AGENTS.md) 复制到根目录的新 `AGENTS.md`。已有文件时只合并所需协作条款。
 2. 按需使用 [context.md](templates/context.md) 和 [memory.md](templates/memory.md) 初始化 `research/context.md` 和 `research/memory.md`，保留已有科研记录。
-3. 可选将 [physics-collaboration Skill](templates/physics-collaboration/SKILL.md) 放入该项目的 `.agents/skills/physics-collaboration/SKILL.md`。当问题需要多轮协作时，可用 `$physics-collaboration` 显式调用。 [Codex Skill 发现规则](https://learn.chatgpt.com/docs/build-skills#where-codex-loads-local-skills)
 
 ### 聊天指令示例
 
@@ -61,8 +60,8 @@ tool_timeout_sec = 240
 | `file_paths` | 显式授权的 UTF-8 文本或 PDF 文件列表。接受项目内相对路径及绝对路径，经路径与文件类型检查。 |
 | `search` | 默认 `auto`，与 `off` 一样保持关闭。获准使用 Google Search Grounding 时显式设为 `on`。 |
 | `mode` | `discussion` 交换证据，`explore` 提出机制，`critique` 独立审查，`knowledge` 了解领域和文献线索，`write` 写作。 |
-| `model` | 单次调用指定的 Gemini API 模型 ID。 |
-| `thinking` | 单次调用的思考等级，受对应模型支持范围约束。 |
+| `model` | 选择 `economy`、`fast`、`research`、`deep`，或填写确切的 Gemini API 模型 ID。 |
+| `thinking` | 覆盖本轮思考等级。工具在提交前核对模型是否支持该等级。 |
 | `max_output_tokens` | 单次生成上限，默认 8192，允许 32–65536，思考 token 也计入上限。 |
 
 | 显式会话策略 | 效果 |
@@ -71,9 +70,22 @@ tool_timeout_sec = 240
 | `continue` | 接续指定会话中最近成功的 Interaction。要求已有可接续的会话。 |
 | `fresh` | 创建独立、可保存和接续的会话。即使传入旧标识，也会返回新标识并保留原会话。 |
 
-默认模型是 `gemini-4-hydrogen`。单次请求中的 `model` 和 `thinking` 优先于 `GEMINI_MODEL` 和 `GEMINI_THINKING`。更换模型时以 `new` 或 `fresh` 开启新会话。要修改持久默认值，更新对应进程环境变量并重启 VS Code。切换模型前确认账户权限、计费及模型能力，切换到其他付费模型须有用户明确授权。指定模型不可用时，系统报告对应的 API 错误。 [Gemini 4 Hydrogen 模型说明](https://aistudio.google.com/docs/models/gemini-4-hydrogen) · [Gemini API 价格](https://aistudio.google.com/docs/pricing)
+## 模型选择
 
-Gemini 4 Hydrogen 支持 `low`、`medium`、`high` 和 `xhigh`。未指定时沿用 Google 模型默认值，Hydrogen 默认为 `high`。其他模型支持的值可能不同。 [Google 思考配置](https://aistudio.google.com/docs/thinking#thinking-levels)
+Codex 依据任务难度、科研价值和错误代价选择模型。普通辅助任务可用 `economy` 或 `fast`，常规科研可用 `research`，关键理论任务可在获得付费授权后直接用 `deep`。同一 `mode` 可以使用不同模型。Codex 能直接完成的任务可以省去 Gemini 调用。 [项目协作规则](templates/AGENTS.md)
+
+| 别名 | API 模型 ID | 默认 `thinking` | 支持的等级 |
+| --- | --- | --- | --- |
+| `economy` | `gemini-3.1-flash-lite` | `low` | `minimal`、`low`、`medium`、`high` |
+| `fast` | `gemini-3.8-flash` | `medium` | `low`、`medium`、`high` |
+| `research` | `gemini-4-hydrogen` | `high` | `low`、`medium`、`high`、`xhigh` |
+| `deep` | `gemini-4-carbon` | `high` | `low`、`medium`、`high` |
+
+别名映射和校验表集中在 [model_routes.toml](model_routes.toml)。更改别名中的 `model` 或 `thinking` 后，下轮调用会读取新配置。若添加模型，先在 `thinking_levels` 中登记其官方支持的等级，再把别名指向该 ID。直接传入表外的确切模型 ID 时，省略 `thinking` 和 `GEMINI_THINKING` 可使用 Google 端默认值。 [Google 思考配置](https://aistudio.google.com/docs/thinking#thinking-levels) · [Gemini API 价格](https://aistudio.google.com/docs/pricing)
+
+新会话的模型依次取单次 `model`、`GEMINI_MODEL`、`research`。思考等级依次取单次 `thinking`、`GEMINI_THINKING`、别名默认值。直接指定模型 ID 时，若指向该 ID 的别名有唯一默认等级，则沿用它。用 `continue` 接续时保留此前的模型 ID，可以逐轮调整受支持的 `thinking`。若需换模型，用 `new` 或 `fresh` 新建独立会话，由 Codex 提供获准外发的必要研究背景。原会话继续保存，两者共用同一项目的 Memory。指定模型的错误、超时和额度不足会按实际状态报告。 [Google Interactions 会话](https://aistudio.google.com/docs/interactions-overview#server-side-state)
+
+例如在聊天中说「请用 `model=fast`、`thinking=low` 初筛这些文献」或「请用 `model=gemini-4-hydrogen`、`thinking=xhigh`，开启独立会话审查这个证明」。Carbon 仅提供付费层，当前非流式单跳最多生成 32,768 token，包含思考。 [Carbon 模型与价格](https://aistudio.google.com/docs/models/gemini-4-carbon) · [Google 输出限制](https://aistudio.google.com/docs/thinking#token-limits)
 
 ## 文件、记录与恢复
 
@@ -82,7 +94,7 @@ Gemini 4 Hydrogen 支持 `low`、`medium`、`high` 和 `xhigh`。未指定时沿
 每个会话的记录位于科研项目的 `research/discussions/<session_id>/`。
 
 - `discussion.md` 保存实际发送的科研消息与 Gemini 可见的回答，供直接阅读。
-- `session.json` 保存调用参数、当前 Interaction 标识、调用状态、附件 SHA-256，以及 API 提供的用量和来源等信息。历史附件以哈希核对归档版本。
+- `session.json` 保存实际请求的模型 ID、Thinking Level、Google 返回的模型标识和调用状态。原始 `usage` 保留 API 返回的输入、输出、思考、缓存和工具用量字段。`tool_calls` 统计响应里可见的工具调用步骤，另存搜索查询与来源。可见步骤和查询数量可能与计费数量不同。历史附件以 SHA-256 核对归档版本。 [Interactions 用量字段](https://aistudio.google.com/api-reference/interactions-api/create-interaction#response) · [Google Search 计费](https://aistudio.google.com/docs/google-search#counting-billed-search-queries)
 - 科研报告可以保存在同一讨论目录，记录双方贡献、独立核验、共识、学术分歧和相关证据。阶段成果和状态更新写入项目 `research/memory.md`。
 
 续接使用 Google 端保存的 Interaction。云端标识过期或失效时，先检查本地讨论和证据，整理有效的定义、推导与未决问题。用 `new` 新建接续会话，引用原记录及证据版本。对读超时或其他结果未确认的请求，先核查状态再决定是否再次调用。 [Google Interactions 数据保留](https://aistudio.google.com/docs/interactions-overview#data-storage-retention)
@@ -91,6 +103,6 @@ Gemini 4 Hydrogen 支持 `low`、`medium`、`high` 和 `xhigh`。未指定时沿
 
 ## 验证与回滚
 
-本地测试使用 mock 验证多轮接续、隔离、错误及日志，并以 stdio 连接实际 MCP 进程检验工具发现和参数校验。上述 `unittest` 命令可离线重跑。需要重新检查实际服务时，可运行 `.\.venv\Scripts\python.exe -X utf8 tests/live_smoke.py --run-live`。该命令请求模型元数据并进行 3 次可能计费的短调用，使用合成测试内容，关闭搜索。
+本地测试使用 mock 验证多轮接续、隔离、错误及日志，并以 stdio 连接实际 MCP 进程检验工具发现和参数校验。运行 `.\.venv\Scripts\python.exe -X utf8 tests/smoke_test_models.py` 可离线检查当前部署。显式添加 `--live` 才会调用 Gemini 并产生可能的费用。可加 `--model research --no-search` 限定模型并关闭搜索。付费测试报告 `MODEL_TEST_REPORT.md` 和讨论记录供本地查阅。调试明细可通过 `--output .venv/model-test-results.json` 写入已忽略的虚拟环境目录。
 
 恢复旧系统时，以带时间戳备份中的 `manifest.json` 为准。用虚拟环境的 Python 运行备份内的 `dual_physicist_migrate.py rollback <备份绝对路径>`。回滚脚本核对当前文件和备份哈希，再恢复旧目录和注册。若迁移后另有配置编辑，按清单只回填 Gemini 相关表和规则。重载 Codex 后核对 MCP 注册和工具发现。

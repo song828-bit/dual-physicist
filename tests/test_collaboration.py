@@ -20,7 +20,7 @@ import httpx2
 from gemini_mcp import MAX_ATTEMPTS, gemini_collaborate
 
 
-MODEL = "gemini-offline-test"
+MODEL = "gemini-4-hydrogen"
 TEST_KEY = "offline-placeholder-for-key-redaction-test"
 ANSWER = "由归一化条件可得 $\\langle\\psi|\\psi\\rangle=1$。"
 
@@ -245,21 +245,167 @@ class CollaborationTests(unittest.TestCase):
     def test_explicit_controls_are_used_and_auto_does_not_enable_search(self):
         self.call(search="auto")
         self.assertFalse(self.client.interactions.create.call_args.kwargs.get("tools"))
-        result = self.call(
-            search="on", mode="critique", model="gemini-explicit-model", thinking="low", max_output_tokens=512
-        )
+        explicit_id = "gemini-3.1-flash-lite"
+        with patch.dict(os.environ, {"GEMINI_MODEL": "research", "GEMINI_THINKING": "high"}):
+            result = self.call(
+                search="on", mode="critique", model=explicit_id, thinking="low", max_output_tokens=512
+            )
         self.assertEqual(result["status"], "completed")
         parameters = self.client.interactions.create.call_args.kwargs
-        self.assertEqual(parameters["model"], "gemini-explicit-model")
+        self.assertEqual(parameters["model"], explicit_id)
         self.assertIn("google_search", str(parameters["tools"]))
         config = parameters["generation_config"]
-        self.assertIn("low", str(config).lower())
-        self.assertIn("512", str(config))
+        self.assertEqual(config["thinking_level"], "low")
+        self.assertEqual(config["max_output_tokens"], 512)
+
+    def test_model_aliases_apply_their_own_defaults_without_mode_binding(self):
+        for alias, model, thinking in (
+            ("economy", "gemini-3.1-flash-lite", "low"),
+            ("fast", "gemini-3.8-flash", "medium"),
+            ("research", "gemini-4-hydrogen", "high"),
+            ("deep", "gemini-4-carbon", "high"),
+        ):
+            with self.subTest(alias=alias):
+                result = self.call(mode="critique", model=alias, session_id=alias)
+                request = self.client.interactions.create.call_args.kwargs
+                self.assertEqual(result["status"], "completed")
+                self.assertEqual(request["model"], model)
+                self.assertEqual(request["generation_config"]["thinking_level"], thinking)
+                turn = self.read_session(alias)["turns"][0]
+                self.assertEqual(turn["parameters"]["model"], model)
+                self.assertEqual(turn["parameters"]["thinking"], thinking)
+
+    def test_research_is_the_default_without_model_override(self):
+        with patch.dict(os.environ, {"GEMINI_MODEL": ""}):
+            result = self.call(mode="knowledge")
+        request = self.client.interactions.create.call_args.kwargs
+        self.assertEqual(result["parameters"]["model_alias"], "research")
+        self.assertEqual(request["model"], MODEL)
+        self.assertEqual(request["generation_config"]["thinking_level"], "high")
+
+    def test_incompatible_explicit_thinking_is_rejected_before_generation(self):
+        with self.assertRaises(ValueError):
+            self.call(model="economy", thinking="xhigh")
+        self.client.interactions.create.assert_not_called()
+
+    def test_unlisted_exact_model_requires_capabilities_for_thinking_override(self):
+        unlisted = "gemini-offline-unregistered"
+        result = self.call(model=unlisted)
+        request = self.client.interactions.create.call_args.kwargs
+        self.assertEqual(request["model"], unlisted)
+        self.assertNotIn("thinking_level", request["generation_config"])
+        self.assertIsNone(result["parameters"]["thinking"])
+        with self.assertRaises(ValueError):
+            self.call(model=unlisted, thinking="low")
+        self.client.interactions.create.assert_called_once()
+
+    def test_continuation_keeps_the_exact_model_and_allows_thinking_override(self):
+        create = self.client.interactions.create
+        create.side_effect = [response("research-1"), response("research-2"), response("economy-1")]
+        self.call(session_id="pinned", model="research")
+        with patch.dict(os.environ, {"GEMINI_MODEL": "fast"}):
+            self.call(session_id="pinned", context_policy="continue", thinking="medium")
+        request = create.call_args.kwargs
+        self.assertEqual(request["model"], MODEL)
+        self.assertEqual(request["generation_config"]["thinking_level"], "medium")
+        self.assertEqual(request["previous_interaction_id"], "research-1")
+        original = self.read_session("pinned")
+
+        with self.assertRaises(ValueError):
+            self.call(session_id="pinned", context_policy="continue", model="economy")
+        fresh = self.call(session_id="pinned", context_policy="fresh", model="economy")
+        request = create.call_args.kwargs
+        self.assertEqual(request["model"], "gemini-3.1-flash-lite")
+        self.assertNotIn("previous_interaction_id", request)
+        self.assertNotEqual(fresh["session_id"], "pinned")
+        self.assertEqual(self.read_session("pinned"), original)
+        self.assertEqual(create.call_count, 3)
+
+    def test_route_remap_protects_the_existing_cloud_chain(self):
+        config = self.workspace / "model_routes.toml"
+        initial_research_model = 'research = { model = "gemini-offline-research", thinking = "high" }'
+        original_routes = f"""
+[tiers]
+economy = {{ model = "gemini-offline-lite", thinking = "low" }}
+fast = {{ model = "gemini-offline-fast", thinking = "medium" }}
+{initial_research_model}
+deep = {{ model = "gemini-offline-deep", thinking = "high" }}
+
+[thinking_levels]
+"gemini-offline-lite" = ["low"]
+"gemini-offline-fast" = ["medium"]
+"gemini-offline-research" = ["medium", "high"]
+"gemini-offline-deep" = ["high"]
+"""
+        config.write_text(original_routes, encoding="utf-8")
+        create = self.client.interactions.create
+        create.side_effect = [response("pinned-1"), response("pinned-2"), response("separate-1")]
+        with patch("gemini_mcp.ROUTES_FILE", config):
+            first = self.call(session_id="remap", model="research")
+            self.assertEqual(first["parameters"]["model"], "gemini-offline-research")
+            self.assertEqual(first["parameters"]["model_alias"], "research")
+            config.write_text(
+                original_routes.replace(
+                    initial_research_model, 'research = { model = "gemini-offline-deep", thinking = "high" }',
+                ), encoding="utf-8",
+            )
+            with self.assertRaises(ValueError):
+                self.call(session_id="remap", context_policy="continue", model="research")
+            continued = self.call(session_id="remap", context_policy="continue", thinking="medium")
+            request = create.call_args.kwargs
+            self.assertEqual(request["model"], "gemini-offline-research")
+            self.assertEqual(request["previous_interaction_id"], "pinned-1")
+            self.assertIsNone(continued["parameters"]["model_alias"])
+            prior_record = self.read_session("remap")
+            fresh = self.call(session_id="remap", context_policy="fresh", model="research")
+
+        self.assertEqual(fresh["parameters"]["model"], "gemini-offline-deep")
+        self.assertEqual(self.read_session("remap"), prior_record)
+        self.assertNotEqual(fresh["session_id"], "remap")
+        self.assertNotIn("previous_interaction_id", create.call_args.kwargs)
+        self.assertEqual(create.call_count, 3)
+
+    def test_pre_routing_record_with_no_alias_still_continues_its_model(self):
+        create = self.client.interactions.create
+        create.side_effect = [response("legacy-1"), response("legacy-2")]
+        first = self.call(session_id="legacy", model=MODEL)
+        session_file = Path(first["metadata_path"])
+        record = self.read_session("legacy")
+        record.pop("model_tier", None)
+        record["turns"][0]["parameters"].pop("model_alias", None)
+        record["turns"][0].pop("tool_calls", None)
+        session_file.write_text(json.dumps(record), encoding="utf-8")
+
+        with patch.dict(os.environ, {"GEMINI_MODEL": "economy"}):
+            updated = self.call(session_id="legacy", context_policy="continue")
+        self.assertEqual(updated["status"], "completed")
+        self.assertEqual(create.call_args.kwargs["model"], MODEL)
+        self.assertEqual(create.call_args.kwargs["previous_interaction_id"], "legacy-1")
+        self.assertEqual(self.read_session("legacy")["turns"][0], record["turns"][0])
+
+    def test_provider_failure_never_switches_models(self):
+        create = self.client.interactions.create
+        create.side_effect = client_error(403, "PERMISSION_DENIED", "Model unavailable")
+        result = self.call(model="deep", session_id="denied")
+        self.assertEqual(result["status"], "error")
+        create.assert_called_once()
+        self.assertEqual(create.call_args.kwargs["model"], "gemini-4-carbon")
+        self.assertEqual(self.read_session("denied")["turns"][0]["status"], "error")
 
     def test_installed_sdk_serializes_controls_and_parses_grounded_output(self):
         requests = []
         source_url = "https://example.org/grounded-source"
         hidden_thought = "private-thought-fixture"
+        provider_model = MODEL + "-served-version"
+        search_queries = ["normalization", "boundary condition"]
+        usage = {
+            "total_input_tokens": 27,
+            "total_output_tokens": 7,
+            "total_thought_tokens": 8,
+            "total_cached_tokens": 5,
+            "total_tokens": 42,
+            "grounding_tool_count": [{"type": "google_search", "count": 1}],
+        }
         attachment = self.project / "spectral-figure.pdf"
         pdf_payload = b"%PDF-1.4\n%%EOF\n"
         attachment.write_bytes(pdf_payload)
@@ -273,8 +419,15 @@ class CollaborationTests(unittest.TestCase):
                 json={
                     "status": "completed",
                     "id": "sdk-fixture",
+                    "model": provider_model,
                     "steps": [
                         {"type": "thought", "summary": [{"type": "text", "text": hidden_thought}]},
+                        {
+                            "type": "google_search_call",
+                            "id": "search-fixture",
+                            "search_type": "web_search",
+                            "arguments": {"queries": search_queries},
+                        },
                         {
                             "type": "model_output",
                             "content": [
@@ -288,7 +441,7 @@ class CollaborationTests(unittest.TestCase):
                             ],
                         },
                     ],
-                    "usage": {"total_tokens": 42},
+                    "usage": usage,
                 },
             )
 
@@ -302,10 +455,19 @@ class CollaborationTests(unittest.TestCase):
         )
         self.assertEqual(updated["status"], "completed")
         self.assertEqual(updated["answer"], ANSWER)
-        self.assertEqual(updated["usage"]["total_tokens"], 42)
+        self.assertEqual(updated["response_model"], provider_model)
+        self.assertEqual(updated["usage"], usage)
+        self.assertEqual(updated["search_queries"], search_queries)
+        self.assertEqual(updated["tool_calls"], {"google_search": 1})
         self.assertIn(source_url, json.dumps(updated["sources"]))
         self.assertNotIn(hidden_thought, json.dumps(updated))
-        self.assertNotIn(hidden_thought, json.dumps(self.read_session("grounded")))
+        session = self.read_session("grounded")
+        turn = session["turns"][0]
+        self.assertEqual(turn["usage"], usage)
+        self.assertEqual(turn["response_model"], provider_model)
+        self.assertEqual(turn["search_queries"], search_queries)
+        self.assertEqual(turn["tool_calls"], {"google_search": 1})
+        self.assertNotIn(hidden_thought, json.dumps(session))
         self.assertEqual(len(requests), 1)
         self.assertEqual(requests[0]["model"], MODEL)
         self.assertEqual(requests[0]["tools"], [{"type": "google_search"}])

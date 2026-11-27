@@ -14,10 +14,10 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from gemini_mcp import DEFAULT_MODEL, make_client
+from gemini_mcp import DEFAULT_TIER, load_model_routes, make_client
 
 
-async def verify(project):
+async def verify(project, model, thinking):
     marker = "LATTICE-" + secrets.token_hex(6).upper()
     server = StdioServerParameters(
         command=sys.executable,
@@ -32,8 +32,8 @@ async def verify(project):
 
             async def ask(message, **kwargs):
                 response = await client.call_tool("gemini_collaborate", {
-                    "project_dir": str(project), "message": message, "model": DEFAULT_MODEL,
-                    "search": "off", "thinking": "low", "max_output_tokens": 512, **kwargs,
+                    "project_dir": str(project), "message": message, "model": model,
+                    "search": "off", "thinking": thinking, "max_output_tokens": 512, **kwargs,
                 })
                 if response.isError:
                     raise RuntimeError("The MCP tool returned a protocol error.")
@@ -70,7 +70,7 @@ async def verify(project):
                 assert result["message"] in discussion and result["answer"] in discussion
                 assert result["usage"].get("total_tokens", 0) > 0
             print(json.dumps({
-                "project_dir": str(project), "model": DEFAULT_MODEL,
+                "project_dir": str(project), "model": model,
                 "usage": [result["usage"] for result in (first, second, fresh)],
                 "markdown_and_latex": True, "continue": True, "fresh": True, "records": True,
             }, indent=2))
@@ -82,16 +82,20 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if not args.run_live:
         parser.error("Specify --run-live to allow billable generation.")
-    print(f"Checking model metadata for {DEFAULT_MODEL}.", flush=True)
+    tiers, levels = load_model_routes()
+    route = tiers[DEFAULT_TIER]
+    model = route["model"]
+    thinking = "low" if "low" in levels[model] else route["thinking"]
+    print(f"Checking model metadata for {model}.", flush=True)
     try:
         with make_client() as client:
-            metadata = client.models.get(model=DEFAULT_MODEL)
+            metadata = client.models.get(model=model)
     except Exception as exc:
         status = getattr(exc, "code", None)
         raise SystemExit(f"Model metadata lookup failed ({type(exc).__name__}, HTTP {status}).") from None
-    if metadata.name != f"models/{DEFAULT_MODEL}":
+    if metadata.name != f"models/{model}":
         raise SystemExit("Google returned different model metadata. No generation attempted.")
     print("Model metadata confirmed.", flush=True)
     project = Path(tempfile.mkdtemp(prefix="dual-physicist-smoke-")).resolve()
     print(f"Smoke records: {project}", flush=True)
-    asyncio.run(verify(project))
+    asyncio.run(verify(project, model, thinking))

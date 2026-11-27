@@ -54,6 +54,9 @@ class MCPStdioTests(unittest.IsolatedAsyncioTestCase):
                 def create(self, **request):
                     assert request["input"] == "Offline MCP round trip"
                     assert request["store"] and not request.get("previous_interaction_id")
+                    route = gemini_mcp.load_model_routes()[0]["economy"]
+                    assert request["model"] == route["model"]
+                    assert request["generation_config"]["thinking_level"] == route["thinking"]
                     return interactions.Interaction(
                         id="offline-stdio",
                         status="completed",
@@ -79,7 +82,12 @@ class MCPStdioTests(unittest.IsolatedAsyncioTestCase):
                         await client.initialize()
                         result = await client.call_tool(
                             "gemini_collaborate",
-                            {"message": "Offline MCP round trip", "project_dir": project, "session_id": "mcp"},
+                            {
+                                "message": "Offline MCP round trip",
+                                "project_dir": project,
+                                "session_id": "mcp",
+                                "model": "economy",
+                            },
                         )
             self.assertFalse(result.isError, result.content)
             data = result.structuredContent
@@ -91,6 +99,7 @@ class MCPStdioTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(data["interaction_id"], "offline-stdio")
             self.assertEqual(data["answer"], r"MCP response $\psi(x)=x$.")
             self.assertEqual(data["usage"]["total_tokens"], 12)
+            self.assertEqual(data["parameters"]["model_alias"], "economy")
             metadata = json.loads(Path(data["metadata_path"]).read_text(encoding="utf-8"))
             self.assertEqual(metadata["turns"][0]["answer"], data["answer"])
 
