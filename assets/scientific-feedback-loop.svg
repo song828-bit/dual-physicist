@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="560" viewBox="0 0 960 560" role="img" aria-labelledby="feedback-title feedback-desc">
+  <title id="feedback-title">科研反馈闭环</title>
+  <desc id="feedback-desc">Gemini 提供候选机制与预测。Codex 独立核验推导、反例、模拟和一手文献，并将证据、条件与局限回传给 Gemini。研究者与 Codex 结合回复判断证据支持的范围。遇到反例或证据不足时修订猜想并继续检验。有据的结论保留条件与出处，经研究者取舍后写入论文。</desc>
+  <style>
+    svg { font-family: system-ui, "Segoe UI", "Noto Sans SC", "Microsoft YaHei", "PingFang SC", sans-serif; }
+    .canvas { fill: #F8FAFC; stroke: #D9E1EB; }
+    .card { fill: #FFFFFF; stroke: #B2BFCF; }
+    .neutral { fill: #F0F3F7; stroke: #B2BFCF; }
+    .purple { fill: #F1EDFC; stroke: #B5A5D7; }
+    .green { fill: #E6F5EE; stroke: #54A88C; }
+    .blue { fill: #EAF2FE; stroke: #79A5E0; }
+    .canvas, .card, .neutral, .purple, .green, .blue { stroke-width: 2; }
+    .heading, .label { fill: #172336; font-weight: 700; }
+    .heading { font-size: 29px; }
+    .label { font-size: 22px; }
+    .purple-ink { fill: #5D459A; }
+    .green-ink { fill: #075944; }
+    .blue-ink { fill: #185590; }
+    .note, .body { fill: #46566E; font-size: 18px; }
+    .note { font-weight: 500; }
+    .path, .cycle { fill: none; stroke: #58677E; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+    .cycle { stroke: #7057AB; stroke-dasharray: 6 5; }
+    .tip { fill: #58677E; }
+    .cycle-tip { fill: #7057AB; }
+    @media (prefers-color-scheme: dark) {
+      .canvas { fill: #121B28; stroke: #374357; }
+      .card { fill: #1A2739; stroke: #587087; }
+      .neutral { fill: #263449; stroke: #587087; }
+      .purple { fill: #2E2548; stroke: #B4A1DF; }
+      .green { fill: #17382F; stroke: #54B99B; }
+      .blue { fill: #203550; stroke: #79A5E0; }
+      .heading, .label { fill: #EEF3FC; }
+      .purple-ink { fill: #E0D4FF; }
+      .green-ink { fill: #91DFC4; }
+      .blue-ink { fill: #B2D1FF; }
+      .note, .body { fill: #BCC9DC; }
+      .path { stroke: #A6B5CA; }
+      .cycle { stroke: #B4A1DF; }
+      .tip { fill: #A6B5CA; }
+      .cycle-tip { fill: #B4A1DF; }
+    }
+  </style>
+  <defs>
+    <marker id="feedback-arrow" markerWidth="9" markerHeight="9" refX="8.5" refY="4.5" orient="auto" markerUnits="userSpaceOnUse">
+      <path class="tip" d="M0 0L9 4.5L0 9Z"/>
+    </marker>
+    <marker id="feedback-cycle-arrow" markerWidth="9" markerHeight="9" refX="8.5" refY="4.5" orient="auto" markerUnits="userSpaceOnUse">
+      <path class="cycle-tip" d="M0 0L9 4.5L0 9Z"/>
+    </marker>
+  </defs>
+
+  <rect class="canvas" x="1" y="1" width="958" height="558" rx="20"/>
+  <text class="heading" x="44" y="56">科研反馈闭环</text>
+  <text class="note" x="44" y="88">从研究问题与假设出发，用证据更新解释</text>
+
+  <g aria-hidden="true">
+    <path class="path" marker-end="url(#feedback-arrow)" d="M296 176H347"/>
+    <path class="path" marker-end="url(#feedback-arrow)" d="M608 176H659"/>
+    <path class="path" marker-end="url(#feedback-arrow)" d="M790 236V316Q790 326 780 326H641"/>
+    <path class="path" marker-end="url(#feedback-arrow)" d="M324 326H180Q170 326 170 336V424"/>
+    <path class="path" marker-end="url(#feedback-arrow)" d="M480 371V424"/>
+    <path class="cycle" marker-end="url(#feedback-cycle-arrow)" d="M44 480H28Q20 480 20 472V184Q20 176 28 176H39"/>
+    <path class="path" marker-end="url(#feedback-arrow)" d="M608 480H659"/>
+  </g>
+
+  <g>
+    <rect class="blue" x="44" y="116" width="252" height="120" rx="14"/>
+    <text class="label blue-ink" x="64" y="152">Gemini</text>
+    <text class="body" x="64" y="184">提出候选机制</text>
+    <text class="body" x="64" y="211">给出可区分的预测</text>
+  </g>
+  <g>
+    <rect class="green" x="352" y="116" width="256" height="120" rx="14"/>
+    <text class="label green-ink" x="372" y="152">Codex 独立核验</text>
+    <text class="body" x="372" y="184">核查推导、极限和反例</text>
+    <text class="body" x="372" y="211">对照模拟与一手文献</text>
+  </g>
+  <g>
+    <rect class="purple" x="664" y="116" width="252" height="120" rx="14"/>
+    <text class="label purple-ink" x="684" y="152">反馈给 Gemini</text>
+    <text class="body" x="684" y="184">提交证据、条件与局限</text>
+    <text class="body" x="684" y="211">请其修正或提出异议</text>
+  </g>
+
+  <g>
+    <rect class="card" x="324" y="281" width="312" height="90" rx="14"/>
+    <text class="label" x="480" y="318" text-anchor="middle">研究者与 Codex</text>
+    <text class="body" x="480" y="347" text-anchor="middle">判断证据支持的范围</text>
+    <text class="note" x="714" y="311" text-anchor="middle">回应与异议</text>
+    <text class="note" x="170" y="311" text-anchor="middle">有反例或证据不足</text>
+    <text class="note" x="496" y="406">证据支持明确范围</text>
+  </g>
+
+  <g>
+    <rect class="purple" x="44" y="429" width="252" height="102" rx="14"/>
+    <text class="label purple-ink" x="64" y="465">修订主张</text>
+    <text class="body" x="64" y="498">收窄猜想或补做检验</text>
+  </g>
+  <g>
+    <rect class="neutral" x="352" y="429" width="256" height="102" rx="14"/>
+    <text class="label" x="372" y="465">Memory</text>
+    <text class="body" x="372" y="498">记录有据的结论与出处</text>
+  </g>
+  <g>
+    <rect class="neutral" x="664" y="429" width="252" height="102" rx="14"/>
+    <text class="label" x="684" y="465">论文与补充材料</text>
+    <text class="body" x="684" y="498">呈现论证与适用条件</text>
+  </g>
+</svg>

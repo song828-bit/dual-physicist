@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="608" viewBox="0 0 960 608"
+     lang="zh-CN" role="img" aria-labelledby="title description">
+  <title id="title">科研项目文件架构</title>
+  <desc id="description">研究者与 Codex 依项目协作规则维护 Context、Memory 和 Progress。MCP 将原始对话和会话元数据写入 Discussions。推导、计算和文献提供可追溯的证据，经核验后整理为论文和补充材料。</desc>
+  <style>
+    svg { font-family: system-ui, "Segoe UI", "Noto Sans SC", "Microsoft YaHei", "PingFang SC", sans-serif; }
+    text { fill: #172336; }
+    .canvas { fill: #F8FAFC; stroke: #D9E1EB; }
+    .neutral { fill: #F0F3F7; stroke: #B2BFCF; }
+    .collaboration { fill: #F1EDFC; stroke: #B5A5D7; }
+    .codex { fill: #E6F5EE; stroke: #54A88C; }
+    .canvas, .card { stroke-width: 2; }
+    .title { font-size: 29px; font-weight: 700; }
+    .heading { font-size: 21px; font-weight: 650; }
+    .body { font-size: 18px; }
+    .small { font-size: 17px; }
+    .muted { fill: #46566E; }
+    .codex-ink { fill: #075944; }
+    .collaboration-ink { fill: #59418C; }
+    .arrow { fill: none; stroke: #58677E; stroke-width: 2.2; stroke-linecap: round; }
+    .tip { fill: #58677E; }
+    .separator { stroke: #B2BFCF; stroke-width: 1.5; }
+    @media (prefers-color-scheme: dark) {
+      text { fill: #EEF3FC; }
+      .canvas { fill: #121B28; stroke: #374357; }
+      .neutral { fill: #263449; stroke: #587087; }
+      .collaboration { fill: #2E2548; stroke: #B4A1DF; }
+      .codex { fill: #17382F; stroke: #54B99B; }
+      .muted { fill: #BCC9DC; }
+      .codex-ink { fill: #91DFC4; }
+      .collaboration-ink { fill: #E0D4FF; }
+      .arrow { stroke: #A6B5CA; }
+      .tip { fill: #A6B5CA; }
+      .separator { stroke: #587087; }
+    }
+  </style>
+  <defs>
+    <marker id="arrowhead" viewBox="0 0 11 10" refX="10" refY="5" markerWidth="11"
+            markerHeight="10" markerUnits="userSpaceOnUse" orient="auto">
+      <path class="tip" d="M0 0 L11 5 L0 10 Z"/>
+    </marker>
+  </defs>
+
+  <rect class="canvas" x="1" y="1" width="958" height="606" rx="20"/>
+  <text class="title" x="44" y="55">科研项目文件架构</text>
+  <text class="body muted" x="44" y="87">分开保存研究状态、原始交流和可追溯的证据。</text>
+
+  <rect class="card collaboration" x="44" y="118" width="358" height="86" rx="14"/>
+  <text class="heading collaboration-ink" x="64" y="151">AGENTS.md</text>
+  <text class="body muted" x="64" y="179">协作规则与模型选择</text>
+  <path class="arrow" d="M420 166 H539" marker-end="url(#arrowhead)"/>
+  <rect class="card codex" x="558" y="118" width="358" height="86" rx="14"/>
+  <text class="heading codex-ink" x="578" y="151">研究者与 Codex</text>
+  <text class="body muted" x="578" y="179">按项目规则读取和维护研究记录</text>
+
+  <text class="heading" x="44" y="246">研究状态</text>
+  <path class="separator" d="M139 239 H688"/>
+  <text class="heading" x="710" y="246">交流档案</text>
+
+  <rect class="card neutral" x="44" y="268" width="206" height="118" rx="14"/>
+  <text class="heading" x="62" y="301">Context</text>
+  <text class="small muted" x="62" y="327">context.md</text>
+  <text class="body" x="62" y="359">目标、模型与假设</text>
+
+  <rect class="card neutral" x="266" y="268" width="206" height="118" rx="14"/>
+  <text class="heading" x="284" y="301">Memory</text>
+  <text class="small muted" x="284" y="327">memory.md</text>
+  <text class="body" x="284" y="359">长期结论及证据</text>
+
+  <rect class="card neutral" x="488" y="268" width="206" height="118" rx="14"/>
+  <text class="heading" x="506" y="301">Progress</text>
+  <text class="small muted" x="506" y="327">progress.md</text>
+  <text class="body" x="506" y="359">当前路线与下一步</text>
+
+  <rect class="card neutral" x="710" y="268" width="206" height="118" rx="14"/>
+  <text class="heading" x="728" y="301">Discussions</text>
+  <text class="small collaboration-ink" x="728" y="327">MCP 自动保存</text>
+  <text class="body" x="728" y="359">原始对话与元数据</text>
+
+  <rect class="card neutral" x="44" y="422" width="528" height="142" rx="14"/>
+  <text class="heading" x="64" y="457">可核验材料</text>
+  <path class="separator" d="M64 474 H552"/>
+  <text class="body" x="64" y="505">theory/</text>
+  <text class="small muted" x="64" y="533">猜想、推导与证明</text>
+  <text class="body" x="230" y="505">simulations/</text>
+  <text class="small muted" x="230" y="533">脚本、参数与结果</text>
+  <text class="body" x="396" y="505">literature/</text>
+  <text class="small muted" x="396" y="533">来源与阅读笔记</text>
+
+  <text class="small muted" x="619" y="484" text-anchor="middle">独立核验</text>
+  <path class="arrow" d="M584 502 H655" marker-end="url(#arrowhead)"/>
+  <rect class="card neutral" x="666" y="422" width="250" height="142" rx="14"/>
+  <text class="heading" x="686" y="457">论文与补充材料</text>
+  <text class="body" x="686" y="494">paper/</text>
+  <text class="small muted" x="686" y="527">保留成立条件与出处</text>
+</svg>

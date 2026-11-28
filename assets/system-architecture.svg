@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 632" width="960" height="632" role="img" aria-labelledby="title desc">
+  <title id="title">Dual-Physicist 系统架构</title>
+  <desc id="desc">研究者与 VS Code 中的 Codex 交互。Codex 操作本地科研文件，并通过 stdio 调用 MCP。MCP 读取获准附件，通过 Google Gen AI SDK 调用云端 Gemini，将原始讨论和会话元数据保存到项目内。Gemini 只接收 API 请求中的材料。</desc>
+  <style>
+    svg { font-family: system-ui, "Segoe UI", "Noto Sans SC", "Microsoft YaHei", "PingFang SC", sans-serif; }
+    .canvas { fill: #F8FAFC; stroke: #D9E1EB; }
+    .zone { fill: #FFF; stroke: #D9E1EB; }
+    .neutral { fill: #F0F3F7; stroke: #B2BFCF; }
+    .codex { fill: #E6F5EE; stroke: #54A88C; }
+    .gemini { fill: #EAF2FE; stroke: #79A5E0; }
+    .bridge { fill: #F1EDFC; stroke: #B5A5D7; }
+    .canvas, .zone, .card { stroke-width: 2; }
+    .heading { font-size: 29px; font-weight: 720; }
+    .label { font-size: 22px; font-weight: 680; }
+    .detail { font-size: 18px; }
+    .region { font-size: 17px; font-weight: 650; }
+    text { fill: #172336; }
+    .muted { fill: #46566E; }
+    .green-ink { fill: #075944; }
+    .blue-ink { fill: #185590; }
+    .purple-ink { fill: #5F4697; }
+    .wire { fill: none; stroke: #58677E; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+    .arrow { fill: #58677E; }
+    @media (prefers-color-scheme: dark) {
+      .canvas { fill: #121B28; stroke: #374357; }
+      .zone { fill: #1A2739; stroke: #374357; }
+      .neutral { fill: #263449; stroke: #587087; }
+      .codex { fill: #17382F; stroke: #54B99B; }
+      .gemini { fill: #203550; stroke: #79A5E0; }
+      .bridge { fill: #2E2548; stroke: #B4A1DF; }
+      text { fill: #EEF3FC; }
+      .muted { fill: #BCC9DC; }
+      .green-ink { fill: #91DFC4; }
+      .blue-ink { fill: #B2D1FF; }
+      .purple-ink { fill: #E0D4FF; }
+      .wire { stroke: #A6B5CA; }
+      .arrow { fill: #A6B5CA; }
+    }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path class="arrow" d="M0 0L10 5L0 10Z"/>
+    </marker>
+  </defs>
+
+  <rect class="canvas" x="1" y="1" width="958" height="630" rx="20"/>
+  <text class="heading" x="36" y="50">系统总体架构</text>
+  <text class="detail muted" x="36" y="78">本地材料、工具调用与云端 Gemini 的实际连接</text>
+  <rect class="zone" x="28" y="101" width="904" height="362" rx="16"/>
+  <text class="region muted" x="45" y="128">本机</text>
+  <text class="region muted" x="45" y="546">Google 云端</text>
+
+  <g class="wire" marker-end="url(#arrow)">
+    <path d="M480 175V201" marker-start="url(#arrow)"/>
+    <path d="M273 245H303" marker-start="url(#arrow)"/>
+    <path d="M479 292V343" marker-start="url(#arrow)"/>
+    <path d="M155 298V370Q155 390 175 390H302"/>
+    <path d="M658 391H690"/>
+    <path d="M808 342V295Q808 270 783 270H658"/>
+    <path d="M480 441V510" marker-start="url(#arrow)"/>
+  </g>
+  <text class="detail muted" x="498" y="325">stdio · 请求与回复</text>
+  <text class="detail muted" x="175" y="378">授权附件</text>
+  <text class="detail muted" x="675" y="255">回查记录</text>
+  <text class="detail muted" x="499" y="491">Google Gen AI SDK · HTTPS</text>
+
+  <g text-anchor="middle">
+    <rect class="card neutral" x="310" y="116" width="340" height="52" rx="14"/>
+    <text class="label" x="480" y="150">研究者</text>
+
+    <rect class="card codex" x="310" y="208" width="340" height="76" rx="14"/>
+    <text class="label green-ink" x="480" y="241">VS Code · Codex</text>
+    <text class="detail muted" x="480" y="267">组织研究并核验证据</text>
+
+    <rect class="card neutral" x="44" y="202" width="222" height="89" rx="14"/>
+    <text class="label" x="155" y="237">科研项目资料</text>
+    <text class="detail muted" x="155" y="265">假设、推导与证据</text>
+
+    <rect class="card bridge" x="310" y="351" width="340" height="82" rx="14"/>
+    <text class="label purple-ink" x="480" y="386">本地 MCP 服务</text>
+    <text class="detail muted" x="480" y="413">gemini_collaborate</text>
+
+    <rect class="card neutral" x="698" y="349" width="220" height="86" rx="14"/>
+    <text class="label" x="808" y="376">会话记录</text>
+    <text class="detail muted" x="808" y="401">discussion.md</text>
+    <text class="detail muted" x="808" y="422">session.json</text>
+
+    <rect class="card gemini" x="310" y="519" width="340" height="82" rx="14"/>
+    <text class="label blue-ink" x="480" y="553">Gemini Developer API</text>
+    <text class="detail muted" x="480" y="581">Interactions v1 · 云端会话</text>
+  </g>
+</svg>

@@ -10,37 +10,17 @@ Dual-Physicist 面向理论物理研究，把猜想、推导、数值检验和�
 2. 找出能区分解释的证据，例如极限情形、反例、最小可复现算例或一手文献。由 Codex 实施或核验，再把结果和适用条件带回讨论。
 3. 根据证据收窄、修正或放弃主张。把可以复查的结论及未决分歧写入项目记录，再决定下一步。
 
-这是建议的反馈过程。每项任务的协作方式和投入由问题本身决定。有关独立判断、证据与研究者责任的考虑，见 [设计理念](DESIGN_PHILOSOPHY.md)。
+这是建议的反馈过程。每项任务的协作方式和投入由问题本身决定。有关独立判断、证据与研究者责任的考虑，见 [设计理念](DESIGN_PHILOSOPHY.md)。 [科研反馈闭环图](assets/scientific-feedback-loop.svg)
 
 ## 系统架构
 
-```mermaid
-flowchart LR
-    subgraph local["本机"]
-        human["研究者"]
-        codex["VS Code Codex"]
-        subgraph project["当前科研项目"]
-            state["Context · Memory · Progress<br/>推导、代码与证据"]
-            logs["会话记录<br/>discussion.md · session.json"]
-        end
-        mcp["本地 stdio MCP<br/>gemini_collaborate"]
-        sdk["Google Gen AI Python SDK"]
-    end
-    api["Gemini Developer API<br/>Interactions v1"]
-
-    human -->|"设定目标、授权与预算"| codex
-    codex -->|"交付核验结果与未决问题"| human
-    codex <-->|"读取材料、整理证据"| state
-    logs -->|"读取历史与调用状态"| codex
-    codex <-->|"本轮问题、获准材料与回复"| mcp
-    mcp <-->|"调用与返回"| sdk
-    sdk <-->|"HTTPS"| api
-    mcp -->|"保存讨论与调用状态"| logs
-```
+![系统总体架构。Codex 访问本地科研文件并经 stdio 调用 MCP，MCP 读取授权附件、写入会话记录并经 SDK 访问云端 Gemini。](assets/system-architecture.svg)
 
 Codex 从项目中选择本轮必要材料，并通过 `gemini_collaborate` 传入消息和经授权的附件。服务读取 [Gemini 角色提示](gemini_physicist.md)，调用 Interactions API，再将回答、可用来源和调用信息交还给 Codex。服务根据项目根目录写入会话记录，研究资料的筛选和结论的归档由研究者与 Codex 完成。
 
 ## Context、Memory 与 Session
+
+![Context 与 Memory。Codex 筛选本地研究材料，经 MCP 与 Gemini 的会话交换，并把经核验的结果整理回项目。](assets/context-memory.svg)
 
 | 概念               | 项目中的用途                                                                                                                                    |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -55,12 +35,14 @@ Codex 从项目中选择本轮必要材料，并通过 `gemini_collaborate` 传�
 
 Codex 按研究价值、任务难度与出错成本选择模型和 Thinking Level。MCP 根据 [model_routes.toml](model_routes.toml) 解析模型别名并校验显式思考等级。
 
-| 别名         | 默认 Thinking Level | 适合的工作                   |
-| ------------ | ------------------- | ---------------------------- |
-| `economy`  | `low`             | 翻译、格式转换、信息抽取     |
-| `fast`     | `medium`          | 常规咨询、文献初筛           |
-| `research` | `high`            | 理论分析、推导审查和多轮讨论 |
-| `deep`     | `high`            | 获准后用于关键推导或理论审查 |
+| 档位 | Gemini API 模型 ID | 默认 Thinking Level | 典型用途与 `mode` |
+| --- | --- | --- | --- |
+| `economy` | `gemini-3.1-flash-lite` | `low` | `write` 做翻译或格式整理，`knowledge` 提取文献信息 |
+| `fast` | `gemini-3.8-flash` | `medium` | `knowledge` 做常规咨询、文献初筛或论文初读 |
+| `research` | `gemini-4-hydrogen` | `high` | `discussion` 做多轮理论讨论，`explore` 探索机制，`critique` 审查推导，`write` 辅助学术写作 |
+| `deep` | `gemini-4-carbon` | `high` | 获准后用 `explore` 探索关键理论，或用 `critique` 审查关键推导 |
+
+`mode` 描述本轮要做的工作。表中搭配供参考，同一种 `mode` 可以按任务难度和预算选择不同模型。
 
 新讨论可以指定 `model`（别名或准确的 Gemini API 模型 ID），也可用 `GEMINI_MODEL` 设默认值。两者均省略时采用 `research`。已接续的讨论保持原模型，可逐轮调整受支持的 `thinking`。需要换模型时用 `new` 或 `fresh`。`thinking` 参数优先于 `GEMINI_THINKING` 和映射中的默认等级。直接使用映射表外的 ID 时，可省略思考等级及其环境变量，采用服务商默认值。
 
@@ -74,6 +56,7 @@ Dual-Physicist/
 ├── gemini_physicist.md
 ├── model_routes.toml
 ├── requirements.txt
+├── assets/
 ├── templates/
 │   └── research_project/
 └── tests/

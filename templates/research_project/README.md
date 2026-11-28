@@ -49,26 +49,7 @@ research_project/
 
 ## 协作规则与研究状态
 
-```mermaid
-flowchart TB
-    Human["研究者<br/>目标、取舍与学术判断"]
-    Codex["Codex<br/>组织研究与独立核验"]
-    Gemini["Gemini<br/>独立分析与审查"]
-    subgraph Project["科研项目工作区"]
-        Rules["AGENTS.md<br/>协作规则"]
-        State["Context · Memory · Progress<br/>研究状态"]
-        Sources["推导 · 模拟 · 文献<br/>可核验材料"]
-        Logs["Discussions<br/>会话记录"]
-        Paper["paper/<br/>可对外表达的成果"]
-    end
-    Human --> Codex
-    Rules --> Codex
-    Codex <-->|"恢复与更新"| State
-    Codex <-->|"检验与归档"| Sources
-    Codex <-->|"问题、获准材料与回复"| Gemini
-    Codex <-->|"MCP 保存，Codex 查阅"| Logs
-    Sources -->|"核验后整理论证"| Paper
-```
+![科研项目文件架构。AGENTS.md 提供协作规则，研究记录分为背景、长期记忆、进度与对话，推导、模拟和文献为论文提供可核验的依据。](../../assets/research-project-structure.svg)
 
 | 记录 | 回答的问题 | 何时更新 |
 | --- | --- | --- |
@@ -81,30 +62,7 @@ Codex 从工作区选择任务所需的背景、推导、计算结果和来源�
 
 ## 从猜想到论文
 
-```mermaid
-flowchart TD
-    Question["物理问题与假设<br/>Context"]
-    Conjecture["候选机制与可检验预测<br/>theory/conjectures/"]
-    Math["推导、证明与极限检验<br/>theory/"]
-    Numerics["数值算例与误差检查<br/>simulations/"]
-    Literature["一手文献与既有结果<br/>literature/"]
-    Review["交换证据并独立核验<br/>Discussions"]
-    Decision{"主张得到什么程度的支持？"}
-    Revise["记录分歧与证据缺口<br/>Progress · Memory"]
-    Claims["整理有据的结论及条件<br/>Memory"]
-    Manuscript["写入论文与补充材料<br/>paper/"]
-    Question --> Conjecture
-    Conjecture --> Math
-    Conjecture --> Numerics
-    Math --> Review
-    Numerics --> Review
-    Literature --> Review
-    Review --> Decision
-    Decision -->|"证据不足或出现反例"| Revise
-    Revise -->|"收窄猜想或设计下一项检验"| Conjecture
-    Decision -->|"证据支持明确范围内的主张"| Claims
-    Claims --> Manuscript
-```
+![科研反馈闭环。从候选解释出发，独立核验证据并回传。根据验证结果修正主张并再检验，或记录有据结论并用于论文。](../../assets/scientific-feedback-loop.svg)
 
 这是一条可能的研究路径。不同课题可从文献、数值现象或已有证明开始，并选择适用的核验方式。记录一种推导或数值结果时，链接具体文件、输入参数和版本，可帮助后来者判断其适用范围和复现条件。
 
@@ -122,3 +80,5 @@ flowchart TD
 2. 填写 Context 中的目标、模型、记号和共享范围。用 Progress 写下第一项可核验的工作。
 3. 在 VS Code 中打开科研项目根目录，按项目协作规则和工具安装说明开展研究。初次讨论后，保存返回的会话标识。
 4. 开始写论文时，可在 `paper/` 运行 `latexmk -pdf main.tex`。正文可写在 `main.tex`，并按需用 `\input` 引入 `sections/` 下的文件。
+
+如需在独立项目的 README 中保留这两张图，可从工具仓库的 `assets/` 复制所需 SVG 并调整图片的相对路径。
