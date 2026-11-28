@@ -4,6 +4,7 @@ __pycache__/
 .pytest_cache/
 .env
 .env.*
+**/research/.dual-physicist/
 **/research/discussions/*
 !/templates/research_project/research/discussions/_templates/
 /templates/research_project/research/discussions/_templates/*

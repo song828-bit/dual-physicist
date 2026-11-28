@@ -13,11 +13,11 @@ from unittest.mock import Mock, patch
 
 from google import genai
 from google.genai import interactions, types
-from google.genai._interactions import APIStatusError
+from google.genai._interactions import APIStatusError, APITimeoutError
 import httpx
 import httpx2
 
-from gemini_mcp import MAX_ATTEMPTS, gemini_collaborate
+from gemini_mcp import MAX_ATTEMPTS, gemini_collaborate, make_client
 
 
 MODEL = "gemini-4-hydrogen"
@@ -65,6 +65,12 @@ class CollaborationTests(unittest.TestCase):
 
     def read_session(self, session_id, project=None):
         return json.loads((self.session_dir(session_id, project) / "session.json").read_text(encoding="utf-8"))
+
+    def attempt_file(self, session_id):
+        return self.project / "research" / ".dual-physicist" / f"{session_id}.json"
+
+    def read_attempt(self, session_id):
+        return json.loads(self.attempt_file(session_id).read_text(encoding="utf-8"))
 
     def test_records_original_messages_usage_and_attachment_hash(self):
         note = self.project / "条件.md"
@@ -149,18 +155,26 @@ class CollaborationTests(unittest.TestCase):
             client_error(400, "INVALID_ARGUMENT", f"Sensitive error detail: {TEST_KEY}"),
             response("recovered"),
         ]
-        self.call(session_id="recover")
-        failed_message = "保留此失败轮次。"
+        first = self.call(session_id="recover")
+        archive = [Path(first[key]) for key in ("metadata_path", "discussion_path")]
+        original = [path.read_bytes() for path in archive]
+        failed_message = "A failed prompt must stay out of the discussion archive."
         failed = self.call(failed_message, session_id="recover", context_policy="continue")
         self.assertEqual(failed["status"], "error")
-        session = self.read_session("recover")
-        self.assertEqual(session["turns"][-1]["message"], failed_message)
-        self.assertNotIn(TEST_KEY, json.dumps(session))
+        self.assertIsNone(failed["metadata_path"])
+        self.assertIsNone(failed["discussion_path"])
+        self.assertEqual([path.read_bytes() for path in archive], original)
+        attempt = self.read_attempt("recover")
+        self.assertEqual(attempt["status"], "error")
+        self.assertEqual(attempt["attempts"], 2)
+        self.assertNotIn(failed_message, json.dumps(attempt))
+        self.assertNotIn(TEST_KEY, json.dumps(attempt))
         self.assertNotIn(TEST_KEY, json.dumps(failed))
 
         recovered = self.call(session_id="recover", context_policy="continue")
         self.assertEqual(recovered["previous_interaction_id"], "original")
         self.assertEqual(recovered["interaction_id"], "recovered")
+        self.assertEqual(len(self.read_session("recover")["turns"]), 2)
         self.assertEqual(create.call_count, 3)
 
     def test_expired_cloud_context_never_restarts_unprompted(self):
@@ -175,6 +189,8 @@ class CollaborationTests(unittest.TestCase):
             self.call(session_id="expired", context_policy="continue")
         self.assertEqual(create.call_count, 2)
         self.assertEqual(self.read_session("expired")["turns"][0]["answer"], ANSWER)
+        self.assertEqual(len(self.read_session("expired")["turns"]), 1)
+        self.assertEqual(self.read_attempt("expired")["status"], "context_unavailable")
 
     def test_rate_limit_has_one_retry_and_persists_each_attempt(self):
         create = self.client.interactions.create
@@ -182,7 +198,7 @@ class CollaborationTests(unittest.TestCase):
         attempts_seen = []
 
         def simulate_rate_limit(**kwargs):
-            attempts_seen.append(self.read_session("limited")["turns"][-1]["attempts"])
+            attempts_seen.append(self.read_attempt("limited")["attempts"])
             raise rate_limit
 
         create.side_effect = simulate_rate_limit
@@ -192,34 +208,87 @@ class CollaborationTests(unittest.TestCase):
         self.assertEqual(failed["status"], "error")
         self.assertEqual(failed["attempts"], 2)
         self.assertEqual(attempts_seen, [1, 2])
+        self.assertFalse(self.session_dir("limited").exists())
 
     def test_read_timeout_is_not_retried(self):
         create = self.client.interactions.create
-        create.side_effect = httpx2.ReadTimeout("The request might have reached the provider")
+        error = APITimeoutError(request=httpx2.Request("POST", "https://example.org/v1/interactions"))
+        error.__cause__ = httpx2.ReadTimeout("The request might have reached the provider")
+        create.side_effect = error
         failed = self.call(session_id="timed-out")
         self.assertEqual(failed["status"], "error")
         self.assertEqual(failed["attempts"], 1)
+        self.assertIn("APITimeoutError", self.read_attempt("timed-out")["error"])
+        self.assertIsNone(failed["metadata_path"])
+        self.assertIsNone(failed["discussion_path"])
+        self.assertFalse(self.session_dir("timed-out").exists())
         create.assert_called_once()
+
+    def test_sdk_uses_extended_timeout_without_implicit_retries(self):
+        with patch("gemini_mcp.genai.Client") as client:
+            make_client()
+        options = client.call_args.kwargs["http_options"]
+        self.assertEqual(options.timeout, 240_000)
+        self.assertEqual(options.retry_options.attempts, 1)
+
+    def test_incomplete_reply_keeps_usage_without_archiving_partial_text(self):
+        create = self.client.interactions.create
+        partial = "Incomplete response fixture"
+        create.return_value = response("partial-id", partial).model_copy(update={"status": "incomplete"})
+        failed = self.call("Incomplete prompt fixture", session_id="incomplete")
+        self.assertEqual(failed["status"], "error")
+        self.assertEqual(failed["response_status"], "incomplete")
+        self.assertIsNone(failed["metadata_path"])
+        self.assertIsNone(failed["discussion_path"])
+        self.assertFalse(self.session_dir("incomplete").exists())
+        attempt = self.read_attempt("incomplete")
+        self.assertEqual(attempt["response_status"], "incomplete")
+        self.assertEqual(attempt["usage"]["total_tokens"], 18)
+        self.assertNotIn(partial, json.dumps(attempt))
+        self.assertNotIn("Incomplete prompt fixture", json.dumps(attempt))
 
     def test_interrupted_turn_is_recorded_and_cannot_resubmit_automatically(self):
         create = self.client.interactions.create
         create.side_effect = [response("original"), KeyboardInterrupt]
-        self.call(session_id="interrupted")
+        first = self.call(session_id="interrupted")
+        archive = [Path(first[key]) for key in ("metadata_path", "discussion_path")]
+        original = [path.read_bytes() for path in archive]
         with self.assertRaises(KeyboardInterrupt):
             self.call(session_id="interrupted", context_policy="continue")
-        pending = self.read_session("interrupted")["turns"][-1]
+        pending = self.read_attempt("interrupted")
         self.assertEqual(pending["status"], "pending")
-        self.assertEqual(pending["attempts"], 1)
+        self.assertEqual(pending["attempts"], 2)
+        self.assertEqual([path.read_bytes() for path in archive], original)
         with self.assertRaises(ValueError):
             self.call(session_id="interrupted", context_policy="auto")
         self.assertEqual(create.call_count, 2)
 
+    def test_first_interrupted_turn_never_creates_a_discussion(self):
+        create = self.client.interactions.create
+        create.side_effect = KeyboardInterrupt
+        with self.assertRaises(KeyboardInterrupt):
+            self.call(session_id="first-interrupted")
+        self.assertEqual(self.read_attempt("first-interrupted")["status"], "pending")
+        self.assertFalse(self.session_dir("first-interrupted").exists())
+        with self.assertRaises(ValueError):
+            self.call(session_id="first-interrupted")
+        create.assert_called_once()
+
     def test_one_session_cannot_submit_more_than_its_attempt_budget(self):
-        for _ in range(MAX_ATTEMPTS):
+        create = self.client.interactions.create
+        create.side_effect = [
+            response(), client_error(400, "INVALID_ARGUMENT", "Synthetic failure"),
+            *(response() for _ in range(MAX_ATTEMPTS - 2)),
+        ]
+        self.assertEqual(self.call(session_id="budget")["status"], "completed")
+        self.assertEqual(self.call(session_id="budget")["status"], "error")
+        for _ in range(MAX_ATTEMPTS - 2):
             self.assertEqual(self.call(session_id="budget")["status"], "completed")
         with self.assertRaises(ValueError):
             self.call(session_id="budget", context_policy="continue")
-        self.assertEqual(self.client.interactions.create.call_count, MAX_ATTEMPTS)
+        self.assertEqual(create.call_count, MAX_ATTEMPTS)
+        self.assertEqual(self.read_attempt("budget")["attempts"], MAX_ATTEMPTS)
+        self.assertEqual(len(self.read_session("budget")["turns"]), MAX_ATTEMPTS - 1)
 
     def test_concurrent_turn_cannot_reuse_the_same_chain_head(self):
         entered = Event()
@@ -242,9 +311,18 @@ class CollaborationTests(unittest.TestCase):
             self.assertEqual(first.result(timeout=5)["status"], "completed")
         self.client.interactions.create.assert_called_once()
 
-    def test_explicit_controls_are_used_and_auto_does_not_enable_search(self):
-        self.call(search="auto")
-        self.assertFalse(self.client.interactions.create.call_args.kwargs.get("tools"))
+    def test_google_search_defaults_on_and_off_is_explicit(self):
+        create = self.client.interactions.create
+        for settings in ({}, {"search": "auto"}, {"search": "on"}):
+            with self.subTest(settings=settings):
+                result = self.call(**settings)
+                self.assertEqual(create.call_args.kwargs["tools"], [{"type": "google_search"}])
+                self.assertTrue(result["parameters"]["search_enabled"])
+        result = self.call(search="off")
+        self.assertFalse(create.call_args.kwargs.get("tools"))
+        self.assertFalse(result["parameters"]["search_enabled"])
+
+    def test_explicit_model_thinking_and_output_controls_take_priority(self):
         explicit_id = "gemini-3.1-flash-lite"
         with patch.dict(os.environ, {"GEMINI_MODEL": "research", "GEMINI_THINKING": "high"}):
             result = self.call(
@@ -257,6 +335,21 @@ class CollaborationTests(unittest.TestCase):
         config = parameters["generation_config"]
         self.assertEqual(config["thinking_level"], "low")
         self.assertEqual(config["max_output_tokens"], 512)
+
+    def test_model_output_limits_are_validated_before_generation(self):
+        create = self.client.interactions.create
+        for selector, generation_limit in (("deep", 32768), ("research", 65536)):
+            with self.subTest(selector=selector):
+                self.call(model=selector)
+                self.assertEqual(create.call_args.kwargs["generation_config"]["max_output_tokens"], 32768)
+                self.call(model=selector, max_output_tokens=generation_limit)
+                self.assertEqual(
+                    create.call_args.kwargs["generation_config"]["max_output_tokens"], generation_limit
+                )
+        for selector in ("deep", "gemini-4-carbon"):
+            with self.subTest(selector=selector), self.assertRaisesRegex(ValueError, "32768"):
+                self.call(model=selector, max_output_tokens=32769)
+        self.assertEqual(create.call_count, 4)
 
     def test_model_aliases_apply_their_own_defaults_without_mode_binding(self):
         for alias, model, thinking in (
@@ -375,6 +468,7 @@ deep = {{ model = "gemini-offline-deep", thinking = "high" }}
         record["turns"][0]["parameters"].pop("model_alias", None)
         record["turns"][0].pop("tool_calls", None)
         session_file.write_text(json.dumps(record), encoding="utf-8")
+        self.attempt_file("legacy").unlink()
 
         with patch.dict(os.environ, {"GEMINI_MODEL": "economy"}):
             updated = self.call(session_id="legacy", context_policy="continue")
@@ -382,6 +476,7 @@ deep = {{ model = "gemini-offline-deep", thinking = "high" }}
         self.assertEqual(create.call_args.kwargs["model"], MODEL)
         self.assertEqual(create.call_args.kwargs["previous_interaction_id"], "legacy-1")
         self.assertEqual(self.read_session("legacy")["turns"][0], record["turns"][0])
+        self.assertEqual(self.read_attempt("legacy")["attempts"], 2)
 
     def test_provider_failure_never_switches_models(self):
         create = self.client.interactions.create
@@ -390,7 +485,8 @@ deep = {{ model = "gemini-offline-deep", thinking = "high" }}
         self.assertEqual(result["status"], "error")
         create.assert_called_once()
         self.assertEqual(create.call_args.kwargs["model"], "gemini-4-carbon")
-        self.assertEqual(self.read_session("denied")["turns"][0]["status"], "error")
+        self.assertEqual(self.read_attempt("denied")["status"], "error")
+        self.assertFalse(self.session_dir("denied").exists())
 
     def test_installed_sdk_serializes_controls_and_parses_grounded_output(self):
         requests = []

@@ -25,7 +25,7 @@ async def verify(project, model, thinking):
         env={"GEMINI_API_KEY": os.environ["GEMINI_API_KEY"]},
     )
     async with stdio_client(server) as (read, write):
-        async with ClientSession(read, write, read_timeout_seconds=timedelta(seconds=210)) as client:
+        async with ClientSession(read, write, read_timeout_seconds=timedelta(seconds=610)) as client:
             await client.initialize()
             tools = await client.list_tools()
             assert [tool.name for tool in tools.tools] == ["gemini_collaborate"]
@@ -82,7 +82,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if not args.run_live:
         parser.error("Specify --run-live to allow billable generation.")
-    tiers, levels = load_model_routes()
+    tiers, levels, _ = load_model_routes()
     route = tiers[DEFAULT_TIER]
     model = route["model"]
     thinking = "low" if "low" in levels[model] else route["thinking"]

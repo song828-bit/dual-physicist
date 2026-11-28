@@ -11,6 +11,7 @@ __pycache__/
 .ipynb_checkpoints/
 
 # Private discussion logs and local, downloaded papers
+/research/.dual-physicist/
 /research/discussions/*
 !/research/discussions/_templates/
 /research/discussions/_templates/*

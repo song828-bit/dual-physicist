@@ -27,9 +27,10 @@ from pydantic import Field
 
 DEFAULT_TIER = "research"
 MODEL_TIERS = ("economy", "fast", "research", "deep")
-DEFAULT_OUTPUT_TOKENS = 8192
+DEFAULT_OUTPUT_TOKENS = 32_768
+MAX_OUTPUT_TOKENS = 65_536
 MAX_ATTEMPTS = 8
-TIMEOUT_MS = 90_000
+TIMEOUT_MS = 240_000
 MAX_MESSAGE = 128 * 1024
 MAX_TEXT = 512 * 1024
 MAX_PDF = 4 * 1024 * 1024
@@ -91,6 +92,7 @@ def load_model_routes():
         raise ValueError("Could not read model_routes.toml. Check that it exists and is valid TOML.") from None
     tiers = routes.get("tiers")
     capabilities = routes.get("thinking_levels")
+    output_limits = routes.get("output_token_limits", {})
     if not isinstance(tiers, dict) or set(tiers) != set(MODEL_TIERS) or not isinstance(capabilities, dict):
         raise ValueError("model_routes.toml must provide the four tiers and a thinking_levels table.")
     for model_id, levels in capabilities.items():
@@ -105,11 +107,16 @@ def load_model_routes():
         model_id, default = route["model"], route["thinking"]
         if not isinstance(model_id, str) or default not in capabilities.get(model_id, ()):
             raise ValueError(f"Tier {alias} must use a model and default thinking level declared in thinking_levels.")
-    return tiers, capabilities
+    if not isinstance(output_limits, dict) or any(
+        not MODEL_NAME.fullmatch(model_id) or type(limit) is not int or not 32 <= limit <= MAX_OUTPUT_TOKENS
+        for model_id, limit in output_limits.items()
+    ):
+        raise ValueError("output_token_limits must map exact Gemini model IDs to supported output caps.")
+    return tiers, capabilities, output_limits
 
 
 def select_model(record, model, thinking):
-    tiers, capabilities = load_model_routes()
+    tiers, capabilities, output_limits = load_model_routes()
     pinned_model = record["model"]
     selector = model if model is not None else pinned_model or os.getenv("GEMINI_MODEL") or DEFAULT_TIER
     reject_credentials(selector)
@@ -136,7 +143,7 @@ def select_model(record, model, thinking):
         if level not in capabilities[model_id]:
             levels = ", ".join(capabilities[model_id])
             raise ValueError(f"Unsupported thinking level for {model_id}. Supported levels: {levels}.")
-    return model_id, alias, level
+    return model_id, alias, level, output_limits.get(model_id, MAX_OUTPUT_TOKENS)
 
 
 def checked_path(path, *, missing_leaf=False):
@@ -266,13 +273,19 @@ def read_attachments(root, file_paths):
     return contents, inventory
 
 
-def ensure_directory(path):
+def directory_exists(path):
     info = checked_path(path, missing_leaf=True)
     if info is None:
-        path.mkdir(exist_ok=True)
-        info = checked_path(path)
+        return False
     if not stat.S_ISDIR(info.st_mode):
         raise ValueError("The discussion location is not a regular directory.")
+    return True
+
+
+def ensure_directory(path):
+    if not directory_exists(path):
+        path.mkdir(exist_ok=True)
+        directory_exists(path)
 
 
 @contextmanager
@@ -324,7 +337,6 @@ def atomic_write(path, text):
 
 
 def save_session(directory, record):
-    atomic_write(directory / "session.json", json.dumps(record, ensure_ascii=False, indent=2) + "\n")
     blocks = [f"# Gemini discussion · {record['session_id']}"]
     for index, turn in enumerate(record["turns"], start=1):
         blocks += [f"## Turn {index} · {turn['timestamp']} · {turn['status']}",
@@ -363,6 +375,7 @@ def save_session(directory, record):
                 f"- {item.get('title') or 'Source'} — {item['url']}" for item in turn["sources"]
             ]
     atomic_write(directory / "discussion.md", "\n\n".join(blocks) + "\n")
+    atomic_write(directory / "session.json", json.dumps(record, ensure_ascii=False, indent=2) + "\n")
 
 
 def make_client():
@@ -412,12 +425,15 @@ def response_data(response):
     }
 
 
-def call_api(request, directory, record, turn, remaining):
+def call_api(request, state_path, state, turn, remaining):
     connect_errors = (httpx.ConnectError, httpx.ConnectTimeout, httpx2.ConnectError, httpx2.ConnectTimeout)
     with make_client() as client:
         for _ in range(min(2, remaining)):
             turn["attempts"] += 1
-            save_session(directory, record)
+            state["attempts"] += 1
+            state.update(status="pending", timestamp=turn["timestamp"], error=None, response_status=None, usage={})
+            # Record the attempt before sending a request that may be billed.
+            atomic_write(state_path, json.dumps(state) + "\n")
             try:
                 return client.interactions.create(**request)
             except (APIError, *connect_errors) as exc:
@@ -432,15 +448,12 @@ def call_api(request, directory, record, turn, remaining):
     raise RuntimeError("No API attempt was available.")
 
 
-def run_turn(directory, record, turn, request):
-    remaining = MAX_ATTEMPTS - sum(item["attempts"] for item in record["turns"])
+def run_turn(directory, record, state_path, state, turn, request):
+    remaining = MAX_ATTEMPTS - state["attempts"]
     if remaining <= 0:
         raise ValueError("This research session reached its eight-attempt budget.")
-    record["turns"].append(turn)
-    save_session(directory, record)
-    # A pending record survives process interruption without silently repeating a paid call.
     try:
-        response = call_api(request, directory, record, turn, remaining)
+        response = call_api(request, state_path, state, turn, remaining)
         remote_status = getattr(response, "status", None)
         interaction_id = getattr(response, "id", None)
         turn.update(response_status=clean(remote_status), response_model=clean(getattr(response, "model", None)),
@@ -471,15 +484,21 @@ def run_turn(directory, record, turn, request):
     except Exception as exc:
         turn.update(status="error", error=f"Gemini request failed ({type(exc).__name__}).")
     else:
-        if remote_status == "completed" and interaction_id and clean(interaction_id) == interaction_id and turn["answer"]:
+        if (remote_status == "completed" and interaction_id and clean(interaction_id) == interaction_id
+                and turn["answer"].strip()):
             turn["status"] = "completed"
             if not record["interaction_id"]:
                 record["model_tier"] = turn["parameters"]["model_alias"]
             record["interaction_id"] = interaction_id
             record["model"] = turn["parameters"]["model"]
+            record["turns"].append(turn)
+            ensure_directory(directory.parent)
+            ensure_directory(directory)
+            save_session(directory, record)
         else:
             turn.update(status="error", error="Gemini did not return a complete textual interaction.")
-    save_session(directory, record)
+    state.update({key: turn[key] for key in ("status", "timestamp", "error", "response_status", "usage")})
+    atomic_write(state_path, json.dumps(state) + "\n")
 
 
 @mcp.tool()
@@ -489,17 +508,18 @@ def gemini_collaborate(
     session_id: str | None = None,
     context_policy: Literal["auto", "new", "continue", "fresh"] = "auto",
     file_paths: list[str] | None = None,
-    search: Literal["auto", "on", "off"] = "auto",
+    search: Literal["auto", "on", "off"] = "on",
     mode: Literal["discussion", "explore", "critique", "knowledge", "write"] = "discussion",
     model: Annotated[str, Field(description="economy, fast, research, deep, or an exact Gemini API model ID.")] | None = None,
     thinking: Literal["minimal", "low", "medium", "high", "xhigh"] | None = None,
-    max_output_tokens: Annotated[int, Field(ge=32, le=65536)] | None = None,
+    max_output_tokens: Annotated[int, Field(ge=32, le=MAX_OUTPUT_TOKENS)] | None = None,
 ) -> dict[str, Any]:
     """Consult Gemini as an independent physicist and record the exchange in project_dir.
 
     Reuse a returned session_id for the same line of research. Use fresh for an
-    independent review. Attach only user-authorized files explicitly. Set search
-    to on only if the current material and inherited context may be searched publicly.
+    independent review. Attach only user-authorized files explicitly. Google Search
+    is enabled by default. Set search to off unless the current material and inherited
+    context are both authorized for search.
     Select a model for the research task and error cost. Existing discussions
     retain their model. Thinking can change per turn within that model's levels.
     """
@@ -522,17 +542,21 @@ def gemini_collaborate(
     prompt_hash = hashlib.sha256(system_prompt.encode()).hexdigest()
 
     selected_id = uuid4().hex if context_policy == "fresh" or session_id is None else session_id
-    directory = root / "research" / "discussions" / selected_id
-    if context_policy != "continue":
-        ensure_directory(root / "research")
-        ensure_directory(directory.parent)
-        ensure_directory(directory)
-    elif not stat.S_ISDIR(checked_path(directory).st_mode):
-        raise ValueError("continue requires an existing discussion directory.")
+    research = root / "research"
+    directory = research / "discussions" / selected_id
+    state_dir = research / ".dual-physicist"
+    state_path = state_dir / f"{selected_id}.json"
+    ensure_directory(research)
+    ensure_directory(state_dir)
+    session_path = directory / "session.json"
+    discussion_path = directory / "discussion.md"
 
-    with session_lock(directory / ".lock"):
-        session_path = directory / "session.json"
-        existing = checked_path(session_path, missing_leaf=True)
+    with session_lock(state_dir / f"{selected_id}.lock"):
+        existing = None
+        if directory_exists(directory.parent) and directory_exists(directory):
+            existing = checked_path(session_path, missing_leaf=True)
+            if (discussion_file := checked_path(discussion_path, missing_leaf=True)) is not None:
+                regular_file(discussion_file)
         if existing is None:
             record = {"version": 1, "session_id": selected_id, "project_dir": str(root), "interaction_id": None,
                       "model": None, "turns": []}
@@ -546,10 +570,20 @@ def gemini_collaborate(
         previous = record["interaction_id"]
         if context_policy == "continue" and not previous:
             raise ValueError("continue requires a completed interaction in this project and session.")
-        if record["turns"] and record["turns"][-1]["status"] in {"pending", "context_unavailable"}:
+        last_turn = record["turns"][-1] if record["turns"] else {}
+        if checked_path(state_path, missing_leaf=True) is None:
+            state = {"attempts": sum(item["attempts"] for item in record["turns"]),
+                     "status": last_turn.get("status"), "timestamp": last_turn.get("timestamp")}
+        else:
+            state = json.loads(read_bytes(state_path))
+        # The archive may have been committed just before the attempt state was updated.
+        archived = last_turn.get("status") == "completed" and last_turn.get("timestamp") == state["timestamp"]
+        if state["status"] == "context_unavailable" or (state["status"] == "pending" and not archived):
             raise ValueError("This chain is interrupted. Inspect its local record and rebuild in a new session.")
-        selected_model, model_alias, selected_thinking = select_model(record, model, thinking)
-        output_limit = max_output_tokens or DEFAULT_OUTPUT_TOKENS
+        selected_model, model_alias, selected_thinking, model_cap = select_model(record, model, thinking)
+        output_limit = min(DEFAULT_OUTPUT_TOKENS, model_cap) if max_output_tokens is None else max_output_tokens
+        if not 32 <= output_limit <= model_cap:
+            raise ValueError(f"max_output_tokens for {selected_model} must be between 32 and {model_cap}.")
         generation_config = {"max_output_tokens": output_limit}
         if selected_thinking:
             generation_config["thinking_level"] = selected_thinking
@@ -561,21 +595,26 @@ def gemini_collaborate(
         if previous:
             reject_credentials(previous)
             request["previous_interaction_id"] = previous
-        if search == "on":
+        search_enabled = search != "off"
+        if search_enabled:
             request["tools"] = [{"type": "google_search"}]
         turn = {
             "timestamp": datetime.now(timezone.utc).isoformat(), "status": "pending",
             "message": message, "answer": "", "error": None, "attempts": 0,
             "interaction_id": None, "previous_interaction_id": previous, "attachments": attachments,
-            "usage": {}, "sources": [], "search_queries": [], "tool_calls": {}, "response_model": None,
+            "usage": {}, "sources": [], "search_queries": [], "tool_calls": {},
+            "response_status": None, "response_model": None,
             "parameters": {"model": selected_model, "model_alias": model_alias, "thinking": selected_thinking,
                            "max_output_tokens": output_limit, "search": search,
-                           "search_enabled": search == "on", "mode": mode,
+                           "search_enabled": search_enabled, "mode": mode,
                            "context_policy": context_policy, "prompt_sha256": prompt_hash, "api_version": "v1"},
         }
-        run_turn(directory, record, turn, request)
-        return {**turn, "session_id": selected_id, "discussion_path": str(directory / "discussion.md"),
-                "metadata_path": str(session_path)}
+        run_turn(directory, record, state_path, state, turn, request)
+        completed = turn["status"] == "completed"
+        return {**turn, "session_id": selected_id,
+                "discussion_path": str(discussion_path) if completed else None,
+                "metadata_path": str(session_path) if completed else None,
+                "attempt_log_path": str(state_path)}
 
 
 if __name__ == "__main__":

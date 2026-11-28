@@ -45,6 +45,8 @@ Codex 从项目中选择本轮必要材料，并通过 `gemini_collaborate` 传�
 
 研究项目各有独立的记录。本地 Memory 可由同一项目的多次讨论共享，Codex 会话与 Gemini 的云端讨论各自保有上下文。`new` 开启讨论，`continue` 接续已有的成功讨论，`fresh` 分配新标识，供独立审查使用。省略策略时，`auto` 按所给标识复用或创建讨论。遇到 `context_unavailable` 时，可依据本地记录和核验过的证据，整理简要背景后开启新讨论。
 
+收到完整文本回答后，MCP 才会写入 `research/discussions/<session_id>/`。此前保存的档案仍可查阅。最新调用状态和会话锁保存在 `research/.dual-physicist/`，其中只保存运行元数据。
+
 ### 动态模型选择
 
 Codex 按研究价值、任务难度与出错成本选择模型和 Thinking Level。MCP 根据 [model_routes.toml](model_routes.toml) 解析模型别名并校验显式思考等级。
@@ -96,7 +98,7 @@ command = 'C:\path\to\dual-physicist\.venv\Scripts\python.exe'
 args = ['C:\path\to\dual-physicist\gemini_mcp.py']
 env_vars = ["GEMINI_API_KEY", "GEMINI_MODEL", "GEMINI_THINKING"]
 startup_timeout_sec = 20
-tool_timeout_sec = 240
+tool_timeout_sec = 600
 ```
 
 配置后重载 Codex 并开启新会话。若调整了环境变量，退出并重启 VS Code 以继承新值。可在 MCP Servers 或通过 `codex.cmd mcp list` 检查注册情况。 [Codex MCP 配置](https://learn.chatgpt.com/docs/extend/mcp?surface=ide)
@@ -105,11 +107,19 @@ tool_timeout_sec = 240
 
 > 请用 Dual-Physicist 独立审查这段推导。用 fresh 开启讨论，只分享我允许发送的模型、假设和证明。优先检验能区分两种解释的极限情形，再汇报证据与未决问题。
 
-工具通过 `message` 接收问题，`file_paths` 接收项目内获准传输的文件，`session_id` 和 `context_policy` 指定会话。`mode` 可用 `discussion`、`explore`、`critique`、`knowledge` 或 `write` 描述本轮任务。可用 `max_output_tokens` 调整生成上限，工具默认 8192，允许 32–65536，思考 token 也计入上限。需要使用 Google Search Grounding 时，确认本轮材料和接续上下文都获准用于搜索，再显式设 `search="on"`。默认关闭搜索。
+工具通过 `message` 接收问题，`file_paths` 接收项目内获准传输的文件，`session_id` 和 `context_policy` 指定会话。`mode` 可用 `discussion`、`explore`、`critique`、`knowledge` 或 `write` 描述本轮任务。
+
+工具默认提供 Google Search Grounding，`search="auto"` 也会提供该工具。调用前确认本轮消息、附件和继承的会话上下文均获准用于搜索。任何一项未经授权或授权不明确时，显式传入 `search="off"`。Gemini 按任务决定是否实际检索。[Google Search 说明](https://aistudio.google.com/docs/google-search)
+
+`max_output_tokens` 默认 **32,768**，思考和回答共用此额度。可从 32 起逐轮调整。在当前同步非流式调用中，`deep`（Carbon）的单次生成上限为 32,768，Hydrogen、3.8 Flash 和 3.1 Flash-Lite 均为 65,536。[Gemini 4 限制](https://aistudio.google.com/docs/thinking#token-limits) · [3.8 Flash](https://aistudio.google.com/docs/models/gemini-3.8-flash) · [3.1 Flash-Lite](https://aistudio.google.com/docs/models/gemini-3.1-flash-lite)
+
+Google 按实际输入、缓存、思考和正文用量计费。增加 Token 上限允许模型生成更多内容，未用额度无费用。Gemini 3 及以上模型的搜索费按实际查询次数计算。一次调用可以触发多次查询，计费数可能高于响应展示的查询数。[Gemini API 价格](https://aistudio.google.com/docs/pricing) · [搜索计费](https://aistudio.google.com/docs/google-search#pricing)
+
+Gemini SDK 的单次 HTTP 超时为 240 秒，Codex 的 600 秒工具超时覆盖整轮调用及可能发生的重试。[Codex MCP 超时配置](https://learn.chatgpt.com/docs/extend/mcp?surface=ide)
 
 ## 当前功能与局限
 
-- **已实现。** 项目内讨论的新建、续接与隔离，按别名选择模型和校验 Thinking Level，UTF-8 研究文件及 PDF 附件，显式搜索和本地会话记录。工具校验附件路径与常见凭据格式。每次可传最多 8 个附件，文本合计最多 512 KiB，PDF 合计最多 4 MiB。调用前由研究者和 Codex 确认可外发内容。
+- **已实现。** 项目内讨论的新建、续接与隔离，按别名选择模型和校验 Thinking Level，UTF-8 研究文件及 PDF 附件，Google Search 与本地会话记录。工具校验附件路径与常见凭据格式。每次可传最多 8 个附件，文本合计最多 512 KiB，PDF 合计最多 4 MiB。调用前由研究者和 Codex 确认可外发内容。
 - **运行边界。** Gemini 端的 Interactions 在云端保存，续接依赖其有效性。每个会话最多 8 次 API 尝试。可重试的 HTTP 429 或连接失败最多重试一次。调用失败会返回状态，模型选择仍由 Codex 和研究者决定。 [Google Interactions API](https://aistudio.google.com/docs/interactions-overview)
 - **验证范围。** 离线测试覆盖工具发现、会话隔离、校验、错误处理和记录。此前的通信测试实测了四个配置模型的生成与搜索，以及 Hydrogen 和 Carbon 的续接与 `fresh`。证据反馈与独立审查属于协作规则，其科研效率、结论质量和模型互补性仍需通过具体任务评估。
 

@@ -34,6 +34,7 @@ class MCPStdioTests(unittest.IsolatedAsyncioTestCase):
                         {"session_id", "context_policy", "file_paths", "search", "mode", "model", "thinking"}
                         <= schema["properties"].keys()
                     )
+                    self.assertEqual(schema["properties"]["search"]["default"], "on")
                     missing_fields = await client.call_tool("gemini_collaborate", {})
                     self.assertTrue(missing_fields.isError)
                     invalid_policy = await client.call_tool(
@@ -57,6 +58,8 @@ class MCPStdioTests(unittest.IsolatedAsyncioTestCase):
                     route = gemini_mcp.load_model_routes()[0]["economy"]
                     assert request["model"] == route["model"]
                     assert request["generation_config"]["thinking_level"] == route["thinking"]
+                    assert request["generation_config"]["max_output_tokens"] == 32768
+                    assert request["tools"] == [{"type": "google_search"}]
                     return interactions.Interaction(
                         id="offline-stdio",
                         status="completed",

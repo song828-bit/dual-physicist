@@ -65,7 +65,7 @@ def get_server(path, live):
         "mcp_sdk": version("mcp"),
         "configured_default_model": env.get("GEMINI_MODEL") or DEFAULT_TIER,
         "configured_thinking_override": env.get("GEMINI_THINKING") or None,
-        "configured_tool_timeout_sec": entry.get("tool_timeout_sec", 240),
+        "configured_tool_timeout_sec": entry.get("tool_timeout_sec", 600),
     }
     if not live:
         env.update(GEMINI_API_KEY="", GOOGLE_API_KEY="")
@@ -178,7 +178,8 @@ async def call(client, evidence, output, project, model, phase, message,
             row.update({key: data.get(key) for key in (
                 "parameters", "status", "response_status", "response_model", "error", "usage",
                 "tool_calls", "search_queries", "sources", "attempts", "interaction_id",
-                "previous_interaction_id", "session_id", "metadata_path", "discussion_path", "answer",
+                "previous_interaction_id", "session_id", "metadata_path", "discussion_path", "attempt_log_path",
+                "answer",
             )})
             if data["status"] == "completed":
                 reported = data.get("response_model")
@@ -316,9 +317,10 @@ def main():
     project = None
     try:
         server, result["config"] = get_server(args.config, args.live)
-        tiers, levels = load_model_routes()
+        tiers, levels, output_limits = load_model_routes()
         config = result["config"]
         result["tiers"] = tiers
+        result["output_token_limits"] = output_limits
         result["models"] = select_models(tiers, levels, args.model, config["configured_default_model"],
                                         config["configured_thinking_override"])
         result["skip_default_for"] = [
