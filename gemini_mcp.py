@@ -29,7 +29,6 @@ DEFAULT_TIER = "research"
 MODEL_TIERS = ("economy", "fast", "research", "deep")
 DEFAULT_OUTPUT_TOKENS = 32_768
 MAX_OUTPUT_TOKENS = 65_536
-MAX_ATTEMPTS = 8
 TIMEOUT_MS = 240_000
 MAX_MESSAGE = 128 * 1024
 MAX_TEXT = 512 * 1024
@@ -425,10 +424,10 @@ def response_data(response):
     }
 
 
-def call_api(request, state_path, state, turn, remaining):
+def call_api(request, state_path, state, turn):
     connect_errors = (httpx.ConnectError, httpx.ConnectTimeout, httpx2.ConnectError, httpx2.ConnectTimeout)
     with make_client() as client:
-        for _ in range(min(2, remaining)):
+        for attempt in (1, 2):
             turn["attempts"] += 1
             state["attempts"] += 1
             state.update(status="pending", timestamp=turn["timestamp"], error=None, response_status=None, usage={})
@@ -442,18 +441,15 @@ def call_api(request, state_path, state, turn, remaining):
                     or isinstance(exc, APIConnectionError) and isinstance(exc.__cause__, connect_errors)
                     or isinstance(exc, APIError) and exc.status_code == 429
                 )
-                if not retryable or turn["attempts"] >= min(2, remaining):
+                if not retryable or attempt == 2:
                     raise
                 time.sleep(1)
     raise RuntimeError("No API attempt was available.")
 
 
 def run_turn(directory, record, state_path, state, turn, request):
-    remaining = MAX_ATTEMPTS - state["attempts"]
-    if remaining <= 0:
-        raise ValueError("This research session reached its eight-attempt budget.")
     try:
-        response = call_api(request, state_path, state, turn, remaining)
+        response = call_api(request, state_path, state, turn)
         remote_status = getattr(response, "status", None)
         interaction_id = getattr(response, "id", None)
         turn.update(response_status=clean(remote_status), response_model=clean(getattr(response, "model", None)),

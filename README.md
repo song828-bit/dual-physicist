@@ -51,12 +51,12 @@ Codex 从项目中选择本轮必要材料，并通过 `gemini_collaborate` 传�
 
 Codex 按研究价值、任务难度与出错成本选择模型和 Thinking Level。MCP 根据 [model_routes.toml](model_routes.toml) 解析模型别名并校验显式思考等级。
 
-| 档位 | Gemini API 模型 ID | 默认 Thinking Level | 典型用途与 `mode` |
-| --- | --- | --- | --- |
-| `economy` | `gemini-3.1-flash-lite` | `low` | `write` 做翻译或格式整理，`knowledge` 提取文献信息 |
-| `fast` | `gemini-3.8-flash` | `medium` | `knowledge` 做常规咨询、文献初筛或论文初读 |
-| `research` | `gemini-4-hydrogen` | `high` | `discussion` 做多轮理论讨论，`explore` 探索机制，`critique` 审查推导，`write` 辅助学术写作 |
-| `deep` | `gemini-4-carbon` | `high` | 获准后用 `explore` 探索关键理论，或用 `critique` 审查关键推导 |
+| 档位         | Gemini API 模型 ID        | 默认 Thinking Level | 典型用途与 `mode`                                                                                |
+| ------------ | ------------------------- | ------------------- | -------------------------------------------------------------------------------------------------- |
+| `economy`  | `gemini-3.1-flash-lite` | `low`             | `write` 做翻译或格式整理，`knowledge` 提取文献信息                                             |
+| `fast`     | `gemini-3.8-flash`      | `medium`          | `knowledge` 做常规咨询、文献初筛或论文初读                                                       |
+| `research` | `gemini-4-hydrogen`     | `high`            | `discussion` 做多轮理论讨论，`explore` 探索机制，`critique` 审查推导，`write` 辅助学术写作 |
+| `deep`     | `gemini-4-carbon`       | `high`            | 获准后用 `explore` 探索关键理论，或用 `critique` 审查关键推导                                  |
 
 `mode` 描述本轮要做的工作。表中搭配供参考，同一种 `mode` 可以按任务难度和预算选择不同模型。
 

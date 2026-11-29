@@ -17,7 +17,7 @@ from google.genai._interactions import APIStatusError, APITimeoutError
 import httpx
 import httpx2
 
-from gemini_mcp import MAX_ATTEMPTS, gemini_collaborate, make_client
+from gemini_mcp import gemini_collaborate, make_client
 
 
 MODEL = "gemini-4-hydrogen"
@@ -274,21 +274,30 @@ class CollaborationTests(unittest.TestCase):
             self.call(session_id="first-interrupted")
         create.assert_called_once()
 
-    def test_one_session_cannot_submit_more_than_its_attempt_budget(self):
+    def test_one_session_continues_past_eight_attempts_including_a_failure(self):
+        attempt_count = 10
         create = self.client.interactions.create
         create.side_effect = [
-            response(), client_error(400, "INVALID_ARGUMENT", "Synthetic failure"),
-            *(response() for _ in range(MAX_ATTEMPTS - 2)),
+            response("int-1"), client_error(400, "INVALID_ARGUMENT", "Synthetic failure"),
+            *(response(f"int-{number}") for number in range(3, attempt_count + 1)),
         ]
-        self.assertEqual(self.call(session_id="budget")["status"], "completed")
-        self.assertEqual(self.call(session_id="budget")["status"], "error")
-        for _ in range(MAX_ATTEMPTS - 2):
-            self.assertEqual(self.call(session_id="budget")["status"], "completed")
-        with self.assertRaises(ValueError):
-            self.call(session_id="budget", context_policy="continue")
-        self.assertEqual(create.call_count, MAX_ATTEMPTS)
-        self.assertEqual(self.read_attempt("budget")["attempts"], MAX_ATTEMPTS)
-        self.assertEqual(len(self.read_session("budget")["turns"]), MAX_ATTEMPTS - 1)
+        first = self.call(session_id="long-chain", context_policy="new")
+        self.assertEqual(first["status"], "completed")
+        failed = self.call(session_id="long-chain", context_policy="continue")
+        self.assertEqual(failed["status"], "error")
+        previous = first["interaction_id"]
+        for number in range(3, attempt_count + 1):
+            continued = self.call(session_id="long-chain", context_policy="continue")
+            self.assertEqual(continued["status"], "completed")
+            self.assertEqual(continued["previous_interaction_id"], previous)
+            self.assertEqual(continued["interaction_id"], f"int-{number}")
+            previous = continued["interaction_id"]
+
+        self.assertEqual(create.call_count, attempt_count)
+        self.assertEqual(self.read_attempt("long-chain")["attempts"], attempt_count)
+        record = self.read_session("long-chain")
+        self.assertEqual(record["interaction_id"], previous)
+        self.assertEqual(len(record["turns"]), attempt_count - 1)
 
     def test_concurrent_turn_cannot_reuse_the_same_chain_head(self):
         entered = Event()
