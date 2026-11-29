@@ -29,7 +29,6 @@ DEFAULT_TIER = "research"
 MODEL_TIERS = ("economy", "fast", "research", "deep")
 DEFAULT_OUTPUT_TOKENS = 32_768
 MAX_OUTPUT_TOKENS = 65_536
-TIMEOUT_MS = 240_000
 MAX_MESSAGE = 128 * 1024
 MAX_TEXT = 512 * 1024
 MAX_PDF = 4 * 1024 * 1024
@@ -383,7 +382,7 @@ def make_client():
         vertexai=False,
         http_options=types.HttpOptions(
             base_url="https://generativelanguage.googleapis.com",
-            api_version="v1", timeout=TIMEOUT_MS,
+            api_version="v1",
             retry_options=types.HttpRetryOptions(attempts=1),
         ),
     )

@@ -25,7 +25,7 @@ async def verify(project, model, thinking):
         env={"GEMINI_API_KEY": os.environ["GEMINI_API_KEY"]},
     )
     async with stdio_client(server) as (read, write):
-        async with ClientSession(read, write, read_timeout_seconds=timedelta(seconds=610)) as client:
+        async with ClientSession(read, write, read_timeout_seconds=timedelta(seconds=1810)) as client:
             await client.initialize()
             tools = await client.list_tools()
             assert [tool.name for tool in tools.tools] == ["gemini_collaborate"]

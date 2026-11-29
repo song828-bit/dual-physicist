@@ -65,7 +65,7 @@ def get_server(path, live):
         "mcp_sdk": version("mcp"),
         "configured_default_model": env.get("GEMINI_MODEL") or DEFAULT_TIER,
         "configured_thinking_override": env.get("GEMINI_THINKING") or None,
-        "configured_tool_timeout_sec": entry.get("tool_timeout_sec", 600),
+        "configured_tool_timeout_sec": entry.get("tool_timeout_sec", 60),
     }
     if not live:
         env.update(GEMINI_API_KEY="", GOOGLE_API_KEY="")

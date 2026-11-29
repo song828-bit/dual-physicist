@@ -224,12 +224,30 @@ class CollaborationTests(unittest.TestCase):
         self.assertFalse(self.session_dir("timed-out").exists())
         create.assert_called_once()
 
-    def test_sdk_uses_extended_timeout_without_implicit_retries(self):
-        with patch("gemini_mcp.genai.Client") as client:
-            make_client()
-        options = client.call_args.kwargs["http_options"]
-        self.assertEqual(options.timeout, 240_000)
-        self.assertEqual(options.retry_options.attempts, 1)
+    def test_sdk_uses_google_default_deadline_without_implicit_retries(self):
+        requests = []
+
+        def handle(request):
+            requests.append(request)
+            return httpx.Response(200, json=response().model_dump(mode="json", exclude_none=True))
+
+        real_client = genai.Client
+
+        def client_with_mock_transport(*args, http_options, **kwargs):
+            self.assertIsNone(http_options.timeout)
+            self.assertEqual(http_options.retry_options.attempts, 1)
+            options = http_options.model_copy(update={"client_args": {"transport": httpx.MockTransport(handle)}})
+            return real_client(*args, http_options=options, **kwargs)
+
+        with patch("gemini_mcp.genai.Client", side_effect=client_with_mock_transport):
+            with make_client() as client:
+                result = client.interactions.create(model=MODEL, input="Offline check", automatic_continuation=False)
+
+        self.assertEqual(result.status, "completed")
+        self.assertEqual(len(requests), 1)
+        self.assertIsNone(requests[0].extensions["timeout"]["read"])
+        self.assertNotIn("x-server-timeout", requests[0].headers)
+        self.assertNotIn("grpc-timeout", requests[0].headers)
 
     def test_incomplete_reply_keeps_usage_without_archiving_partial_text(self):
         create = self.client.interactions.create

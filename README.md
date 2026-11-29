@@ -98,7 +98,7 @@ command = 'C:\path\to\dual-physicist\.venv\Scripts\python.exe'
 args = ['C:\path\to\dual-physicist\gemini_mcp.py']
 env_vars = ["GEMINI_API_KEY", "GEMINI_MODEL", "GEMINI_THINKING"]
 startup_timeout_sec = 20
-tool_timeout_sec = 600
+tool_timeout_sec = 1800
 ```
 
 配置后重载 Codex 并开启新会话。若调整了环境变量，退出并重启 VS Code 以继承新值。可在 MCP Servers 或通过 `codex.cmd mcp list` 检查注册情况。 [Codex MCP 配置](https://learn.chatgpt.com/docs/extend/mcp?surface=ide)
@@ -115,7 +115,7 @@ tool_timeout_sec = 600
 
 Google 按实际输入、缓存、思考和正文用量计费。增加 Token 上限允许模型生成更多内容，未用额度无费用。Gemini 3 及以上模型的搜索费按实际查询次数计算。一次调用可以触发多次查询，计费数可能高于响应展示的查询数。[Gemini API 价格](https://aistudio.google.com/docs/pricing) · [搜索计费](https://aistudio.google.com/docs/google-search#pricing)
 
-Gemini SDK 的单次 HTTP 超时为 240 秒，Codex 的 600 秒工具超时覆盖整轮调用及可能发生的重试。[Codex MCP 超时配置](https://learn.chatgpt.com/docs/extend/mcp?surface=ide)
+Gemini 请求使用 Google 服务端默认截止时间。Codex 对整轮 MCP 前台调用最多等待 1,800 秒，重试也计入这个时间。[Google API 错误说明](https://aistudio.google.com/docs/api-errors#api-error-codes) · [Codex MCP 超时配置](https://learn.chatgpt.com/docs/extend/mcp?surface=ide)
 
 ## 当前功能与局限
 
