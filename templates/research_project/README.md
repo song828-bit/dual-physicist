@@ -36,14 +36,14 @@ research_project/
     └── supplementary/
 ```
 
-| 位置 | 职责 |
-| --- | --- |
-| [AGENTS.md](AGENTS.md) | 项目协作规则，包括模型选择、何时寻求独立意见、如何核验和回传证据。 |
-| `research/` | 当前研究状态和讨论档案，提供跨会话继续工作的入口。 |
-| `theory/` | 保存探索性推导、待检验猜想和正式证明，便于追踪论证状态。 |
-| `simulations/` | 保存脚本、Notebook、参数和结果，使数值证据能回溯到生成过程。批量原始输出可放在 `results/raw/`。 |
-| `literature/` | 保存论文与阅读笔记，使用 [references.bib](literature/references.bib) 维护论文引用。 |
-| `paper/` | 将已核验的论证整理为[论文主文件](paper/main.tex)、各节、图和补充材料。 |
+| 位置                  | 职责                                                                                              |
+| --------------------- | ------------------------------------------------------------------------------------------------- |
+| [AGENTS.md](AGENTS.md) | 项目协作规则，包括模型选择、何时寻求独立意见、如何核验和回传证据。                                |
+| `research/`         | 当前研究状态和讨论档案，提供跨会话继续工作的入口。                                                |
+| `theory/`           | 保存探索性推导、待检验猜想和正式证明，便于追踪论证状态。                                          |
+| `simulations/`      | 保存脚本、Notebook、参数和结果，使数值证据能回溯到生成过程。批量原始输出可放在 `results/raw/`。 |
+| `literature/`       | 保存论文与阅读笔记，使用 [references.bib](literature/references.bib) 维护论文引用。                |
+| `paper/`            | 将已核验的论证整理为[论文主文件](paper/main.tex)、各节、图和补充材料。                             |
 
 参考布局中的空目录以 `.gitkeep` 随模板分发，可按研究需要保留。项目 [`.gitignore`](.gitignore) 默认排除真实会话记录、MCP 运行状态、下载的论文、原始批量结果和 LaTeX 构建产物。
 
@@ -51,12 +51,12 @@ research_project/
 
 ![科研项目文件架构。AGENTS.md 提供协作规则，研究记录分为背景、长期记忆、进度与对话，推导、模拟和文献为论文提供可核验的依据。](../../assets/research-project-structure.svg)
 
-| 记录 | 回答的问题 | 何时更新 |
-| --- | --- | --- |
-| Context · [context.md](research/context.md) | 当前研究的是哪个问题？模型、假设、记号和研究约束是什么？ | 目标、模型或定义变化时。 |
-| Memory · [memory.md](research/memory.md) | 已有证据支持什么？哪些猜想、反例或失败经验值得保留？ | 有实质新证据或阶段结论时，写清状态、成立条件和证据出处。 |
-| Progress · [progress.md](research/progress.md) | 当前走到哪里？卡在哪里？下一项检验是什么？ | 研究路线、阻塞或下一步发生变化时。必要时链接 Memory 和原始证据。 |
-| Discussions · `research/discussions/` | 哪一轮提出了什么问题？讨论怎样从意见走到可检验的判断？ | 收到完整文本回答后，MCP 在 `<session_id>/` 记录对话 `discussion.md` 和会话元数据 `session.json`。需要整理时可在该会话目录填写[报告](research/discussions/_templates/report.md)。 |
+| 记录                                           | 回答的问题                                               | 何时更新                                                                                                                                                                              |
+| ---------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Context · [context.md](research/context.md)    | 当前研究的是哪个问题？模型、假设、记号和研究约束是什么？ | 目标、模型或定义变化时。                                                                                                                                                              |
+| Memory · [memory.md](research/memory.md)       | 已有证据支持什么？哪些猜想、反例或失败经验值得保留？     | 有实质新证据或阶段结论时，写清状态、成立条件和证据出处。                                                                                                                              |
+| Progress · [progress.md](research/progress.md) | 当前走到哪里？卡在哪里？下一项检验是什么？               | 研究路线、阻塞或下一步发生变化时。必要时链接 Memory 和原始证据。                                                                                                                      |
+| Discussions · `research/discussions/`       | 哪一轮提出了什么问题？讨论怎样从意见走到可检验的判断？   | 收到完整文本回答后，MCP 在 `<session_id>/` 记录对话 `discussion.md` 和会话元数据 `session.json`。需要整理时可在该会话目录填写[报告](research/discussions/_templates/report.md)。 |
 
 Codex 从工作区选择任务所需的背景、推导、计算结果和来源，只通过消息或 `file_paths` 发送获准材料。Google Search 默认开启。若本轮材料或继承的上下文未经搜索授权，显式传入 `search="off"`。
 
